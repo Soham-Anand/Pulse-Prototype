@@ -1,7 +1,8 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
-using System;
 
+// Mass, damping and centre of mass live on the Rigidbody. Tyre grip is set here
+// and overrides the WheelCollider friction fields.
 public class CarController : MonoBehaviour
 {
     [Header("Wheel Colliders")]
@@ -24,24 +25,36 @@ public class CarController : MonoBehaviour
 
     [Header("Spawn & Reset")]
     public Transform spawnPoint;
+    [Tooltip("Seconds the car must be on its side or roof, nearly stopped, before it is flipped back upright.")]
+    public float flipRecoverDelay = 2f;
 
-    [Header("Engine & Power (4.0L GT3 Flat-6, 510 HP, 470 Nm)")]
-    public float engineTorque = 520f;
+    [Header("Engine & Power")]
+    [Tooltip("Peak drive torque in Nm before gearing. A game-feel value, not the real engine's 470 Nm.")]
+    public float engineTorque = 6400f;
     public float idleRpm = 900f;
     public float redlineRpm = 9000f;
-    public float shiftUpRpm = 7800f;
-    public float shiftDownRpm = 3800f;
+    [Tooltip("Drive torque fades to zero over this many rpm below redline.")]
+    public float revLimiterRange = 250f;
 
     [Header("Gearbox (6-Speed Dual-Clutch PDK)")]
     public float finalDrive = 3.44f;
     public float[] gearRatios = { 3.75f, 2.38f, 1.72f, 1.34f, 1.11f, 0.92f };
     public float reverseRatio = 3.20f;
     public float shiftTime = 0.06f;
+    public float shiftUpRpm = 7800f;
+    [Tooltip("Downshift when road speed drops the engine below this rpm.")]
+    public float shiftDownRpm = 3800f;
+    [Tooltip("Under braking, drop a gear once the lower gear would sit at or below this rpm.")]
+    public float brakeDownshiftRpm = 6500f;
+    [Tooltip("At full throttle, drop a gear once the lower gear would sit at or below this rpm.")]
+    public float kickdownRpm = 6000f;
+    [Range(0.5f, 1f), Tooltip("Road-speed rpm must reach this fraction of shiftUpRpm before upshifting, so wheelspin can't trigger upshifts.")]
+    public float upshiftSpeedFraction = 0.85f;
 
-    [Header("Braking & Racing ABS (64% Front Bias)")]
-    public float brakeFront = 3800f;
-    public float brakeRear = 2200f;
-    public float handbrakeTorque = 3000f;
+    [Header("Braking & Racing ABS")]
+    public float brakeFront = 760f;
+    public float brakeRear = 525f;
+    public float handbrakeTorque = 2000f;
     public float reverseTopKmh = 50f;
     public bool enableABS = true;
 
@@ -57,21 +70,42 @@ public class CarController : MonoBehaviour
     public float antiRollFront = 6500f;
     public float antiRollRear = 4200f;
 
+    [Header("Tyres (override WheelCollider friction)")]
+    public TireCurve tireForward = new TireCurve(0.16f, 2.20f, 0.45f, 1.80f, 2.80f);
+    public TireCurve tireSideways = new TireCurve(0.18f, 2.30f, 0.50f, 1.90f, 1.65f);
+    [Tooltip("Rear tyre curve while the handbrake is held.")]
+    public TireCurve tireHandbrake = new TireCurve(0.25f, 0.90f, 0.55f, 0.70f, 0.90f);
+
     [Header("Aerodynamics (Downforce & Drag)")]
     public float downforceCoeff = 3.8f;
     public float downforceCap = 7500f;
+    [Tooltip("Drag coefficient (Cd).")]
     public float aeroDragCoeff = 0.42f;
+    [Tooltip("Frontal area in m². Drag force = 0.5 · ρ · Cd · A · v².")]
+    public float frontalArea = 2.0f;
 
     [Header("Chassis Weight Transfer (Body Roll & Pitch)")]
     public float bodyRollCoeff = 2.8f;
     public float bodyPitchCoeff = 1.4f;
     public float chassisDamping = 8f;
-    public float engineBrakeTorque = 120f;
+    public float engineBrakeTorque = 90f;
 
     [Header("Driving Assists")]
     public bool enableTCS = true;
-    public float tcsSlipThreshold = 0.20f;
+    public float tcsSlipThreshold = 0.25f;
+    [Tooltip("Torque cut per unit of slip above the threshold.")]
+    public float tcsGain = 2f;
+    [Range(0f, 1f), Tooltip("Lowest fraction of torque traction control will leave.")]
+    public float tcsMinTorque = 0.20f;
+    [Tooltip("Strength of the oversteer correction. 0 disables it.")]
     public float counterSteerAssist = 0.35f;
+    [Tooltip("Rear slip must exceed front slip by this much before the assist acts.")]
+    public float counterSteerDeadband = 0.05f;
+
+    [Header("Physics Substeps (WheelCollider)")]
+    public float substepSpeedThreshold = 5f;
+    public int substepsBelowThreshold = 12;
+    public int substepsAboveThreshold = 15;
 
     [Header("Input Overrides (for testing / AI)")]
     public bool overrideInputs = false;
@@ -84,127 +118,77 @@ public class CarController : MonoBehaviour
     public AudioClip engineClipAsset;
     public float engineVolume = 0.65f;
 
+    const float MIN_SHIFT_INTERVAL = 0.30f;
+    const float TCS_RECOVER_RATE = 3f;   // torque fraction per second
+    const float MAX_ASSIST_ANGLE = 8f;
+
     // --- Runtime state ---
     private Rigidbody rb;
     private Transform chassisModel;
     private Vector3 initialPosition;
     private Quaternion initialRotation;
 
-    // Inputs
     private float steerInput;
     private float accelInput;
     private float brakeInput;
     private bool handbrake;
 
-    // Gearbox
     private int currentGear = 1;
     private float currentRpm = 900f;
     private bool isShifting = false;
+    private bool isReversing = false;
     private float shiftTimer = 0f;
     private float shiftCooldown = 0f;
-    private const float MIN_SHIFT_INTERVAL = 0.30f;
 
-    // Steering
     private float currentSteer = 0f;
+    private float tcsFactor = 1f;
+    private float flipTimer = 0f;
 
-    // Visual Chassis Dynamics
     private float currentRoll = 0f;
     private float currentPitch = 0f;
 
-    // Audio
     private AudioSource engineAudio;
-    private AudioClip engineClip;
 
-    // Friction Curves
-    private WheelFrictionCurve gripForward;
-    private WheelFrictionCurve gripSideways;
-    private WheelFrictionCurve slideCurve;
-
-    // Public Properties for HUD and other scripts
-    public float SpeedKmh => rb != null ? Mathf.Abs(rb.linearVelocity.magnitude * 3.6f) : 0f;
+    public float SpeedKmh => rb != null ? rb.linearVelocity.magnitude * 3.6f : 0f;
     public float Rpm => currentRpm;
     public int CurrentGear => currentGear;
     public bool IsShifting => isShifting;
+    public bool IsReversing => isReversing;
 
     void Awake()
     {
         rb = GetComponent<Rigidbody>();
-        if (rb != null)
-        {
-            rb.mass = 1250f;
-            rb.centerOfMass = new Vector3(0f, 0.28f, 0.08f);
-            rb.linearDamping = 0.04f;
-            rb.angularDamping = 0.6f;
-        }
-
-        // Cache initial spawn transform
         initialPosition = transform.position;
         initialRotation = transform.rotation;
-
-        var model = transform.Find("GT3_P992");
-        if (model != null) chassisModel = model;
+        chassisModel = transform.Find("GT3_P992");
     }
 
     void Start()
     {
-        // High-performance GT3 tire friction curves
-        gripForward = new WheelFrictionCurve
-        {
-            extremumSlip = 0.16f,
-            extremumValue = 2.20f,
-            asymptoteSlip = 0.45f,
-            asymptoteValue = 1.80f,
-            stiffness = 1.80f
-        };
-
-        gripSideways = new WheelFrictionCurve
-        {
-            extremumSlip = 0.18f,
-            extremumValue = 2.30f,
-            asymptoteSlip = 0.50f,
-            asymptoteValue = 1.90f,
-            stiffness = 1.85f
-        };
-
-        slideCurve = new WheelFrictionCurve
-        {
-            extremumSlip = 0.25f,
-            extremumValue = 0.90f,
-            asymptoteSlip = 0.55f,
-            asymptoteValue = 0.70f,
-            stiffness = 0.90f
-        };
-
-        // Initialize wheel friction
         ApplyFrictionCurves(false);
-
-        // Setup audio
-        if (engineClipAsset != null)
-        {
-            engineClip = engineClipAsset;
-        }
-        else
-        {
-            engineClip = CreateProceduralFlat6Clip();
-        }
+        if (frontLeft != null)
+            frontLeft.ConfigureVehicleSubsteps(substepSpeedThreshold, substepsBelowThreshold, substepsAboveThreshold);
 
         engineAudio = gameObject.AddComponent<AudioSource>();
-        engineAudio.clip = engineClip;
+        engineAudio.clip = engineClipAsset != null ? engineClipAsset : CreateProceduralFlat6Clip();
         engineAudio.loop = true;
         engineAudio.volume = engineVolume;
         engineAudio.spatialBlend = 0f;
         engineAudio.Play();
     }
 
-    private void ApplyFrictionCurves(bool isDrifting)
+    private void ApplyFrictionCurves(bool handbrakeHeld)
     {
-        WheelFrictionCurve forward = isDrifting ? slideCurve : gripForward;
-        WheelFrictionCurve sideways = isDrifting ? slideCurve : gripSideways;
+        WheelFrictionCurve fwd = tireForward.ToUnity();
+        WheelFrictionCurve side = tireSideways.ToUnity();
+        WheelFrictionCurve slide = tireHandbrake.ToUnity();
 
-        if (frontLeft != null) { frontLeft.forwardFriction = gripForward; frontLeft.sidewaysFriction = gripSideways; }
-        if (frontRight != null) { frontRight.forwardFriction = gripForward; frontRight.sidewaysFriction = gripSideways; }
-        if (rearLeft != null) { rearLeft.forwardFriction = forward; rearLeft.sidewaysFriction = sideways; }
-        if (rearRight != null) { rearRight.forwardFriction = forward; rearRight.sidewaysFriction = sideways; }
+        if (frontLeft != null) { frontLeft.forwardFriction = fwd; frontLeft.sidewaysFriction = side; }
+        if (frontRight != null) { frontRight.forwardFriction = fwd; frontRight.sidewaysFriction = side; }
+        WheelFrictionCurve rearFwd = handbrakeHeld ? slide : fwd;
+        WheelFrictionCurve rearSide = handbrakeHeld ? slide : side;
+        if (rearLeft != null) { rearLeft.forwardFriction = rearFwd; rearLeft.sidewaysFriction = rearSide; }
+        if (rearRight != null) { rearRight.forwardFriction = rearFwd; rearRight.sidewaysFriction = rearSide; }
     }
 
     static AudioClip CreateProceduralFlat6Clip()
@@ -217,15 +201,12 @@ public class CarController : MonoBehaviour
         {
             float t = (float)i / sampleRate;
             float phase = t * 150f * 2f * Mathf.PI;
-            // Rich flat-6 harmonics (firing order 1-6-2-4-3-5)
             float s = Mathf.Sin(phase) * 0.32f
                     + Mathf.Sin(phase * 2.0f) * 0.22f
                     + Mathf.Sin(phase * 3.0f) * 0.18f
                     + Mathf.Sin(phase * 4.0f) * 0.10f
                     + Mathf.Sin(phase * 6.0f) * 0.08f
-                    + Mathf.Sin(phase * 0.5f) * 0.15f; // low rumble
-
-            // Cylinder firing pulse modulation
+                    + Mathf.Sin(phase * 0.5f) * 0.15f;
             s *= 0.80f + 0.20f * Mathf.Sin(t * 18f * Mathf.PI);
             data[i] = s * 0.45f;
         }
@@ -244,249 +225,232 @@ public class CarController : MonoBehaviour
         }
         else
         {
-            // Read input
             var kb = Keyboard.current;
             var gp = Gamepad.current;
-            steerInput = 0f;
-            accelInput = 0f;
-            brakeInput = 0f;
-            handbrake = false;
+            float steer = 0f, kbAccel = 0f, kbBrake = 0f, padAccel = 0f, padBrake = 0f;
+            bool hb = false;
 
             if (kb != null)
             {
-                if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) steerInput -= 1f;
-                if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) steerInput += 1f;
-                if (kb.wKey.isPressed || kb.upArrowKey.isPressed) accelInput = 1f;
-                if (kb.sKey.isPressed || kb.downArrowKey.isPressed) brakeInput = 1f;
-                if (kb.spaceKey.isPressed) handbrake = true;
+                if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) steer -= 1f;
+                if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) steer += 1f;
+                if (kb.wKey.isPressed || kb.upArrowKey.isPressed) kbAccel = 1f;
+                if (kb.sKey.isPressed || kb.downArrowKey.isPressed) kbBrake = 1f;
+                if (kb.spaceKey.isPressed) hb = true;
             }
             if (gp != null)
             {
-                steerInput += gp.leftStick.ReadValue().x;
-                accelInput += gp.rightTrigger.ReadValue();
-                brakeInput += gp.leftTrigger.ReadValue();
-                if (gp.buttonSouth.isPressed) handbrake = true;
+                steer += gp.leftStick.ReadValue().x;
+                padAccel = gp.rightTrigger.ReadValue();
+                padBrake = gp.leftTrigger.ReadValue();
+                if (gp.buttonSouth.isPressed) hb = true;
             }
-            steerInput = Mathf.Clamp(steerInput, -1f, 1f);
+            steerInput = Mathf.Clamp(steer, -1f, 1f);
+            accelInput = VehicleMath.CombinePedal(kbAccel, padAccel);
+            brakeInput = VehicleMath.CombinePedal(kbBrake, padBrake);
+            handbrake = hb;
         }
 
-        // Engine audio pitch and blip
         if (engineAudio != null && engineAudio.clip != null)
         {
             float basePitch = Mathf.Lerp(0.75f, 1.85f, Mathf.Clamp01((currentRpm - idleRpm) / (redlineRpm - idleRpm)));
             if (isShifting) basePitch *= 1.12f;
             engineAudio.pitch = basePitch;
-            engineAudio.volume = Mathf.Lerp(engineVolume * 0.75f, engineVolume, 0.4f + 0.6f * accelInput);
+            float pedal = isReversing ? brakeInput : accelInput;
+            engineAudio.volume = Mathf.Lerp(engineVolume * 0.75f, engineVolume, 0.4f + 0.6f * pedal);
         }
-    }
-
-    static float CalculateEngineTorqueCurve(float rpm, float idle, float redline)
-    {
-        // Realistic naturally aspirated GT3 torque curve:
-        // Strong mid-range plateau, peak torque at 6200 RPM, pulls strong to 8500 RPM
-        float norm = Mathf.Clamp01((rpm - idle) / (redline - idle));
-        if (norm < 0.25f) return Mathf.Lerp(0.65f, 0.88f, norm / 0.25f);
-        if (norm < 0.65f) return Mathf.Lerp(0.88f, 1.0f, (norm - 0.25f) / 0.40f);
-        if (norm < 0.85f) return Mathf.Lerp(1.0f, 0.94f, (norm - 0.65f) / 0.20f);
-        return Mathf.Lerp(0.94f, 0.60f, (norm - 0.85f) / 0.15f);
     }
 
     void FixedUpdate()
     {
-        if (rb == null) return;
+        if (rb == null || gearRatios == null || gearRatios.Length == 0) return;
 
-        float speedMs = rb.linearVelocity.magnitude;
+        float dt = Time.fixedDeltaTime;
+        Vector3 velocity = rb.linearVelocity;
+        float speedMs = velocity.magnitude;
         float speedKmh = speedMs * 3.6f;
-        float forwardSpeed = Vector3.Dot(rb.linearVelocity, transform.forward);
-        Vector3 localVel = transform.InverseTransformDirection(rb.linearVelocity);
+        float forwardSpeed = Vector3.Dot(velocity, transform.forward);
+        float wheelRadius = rearLeft != null ? rearLeft.radius : 0.33f;
 
-        // --- 1. SUSPENSION ANTI-ROLL BARS ---
+        // --- 1. Anti-roll bars ---
         ApplyAntiRollBar(frontLeft, frontRight, antiRollFront);
         ApplyAntiRollBar(rearLeft, rearRight, antiRollRear);
 
-        // --- 2. WHEEL RPM & TRANSMISSION ---
+        // --- 2. Gearbox & engine rpm ---
+        isReversing = brakeInput > 0.1f && forwardSpeed < 0.8f;
+        UpdateGearbox(dt, forwardSpeed, wheelRadius);
+
         float rearRpmL = rearLeft != null ? Mathf.Abs(rearLeft.rpm) : 0f;
         float rearRpmR = rearRight != null ? Mathf.Abs(rearRight.rpm) : 0f;
-        float avgRearWheelRpm = (rearRpmL + rearRpmR) * 0.5f;
+        float driveRatio = (isReversing ? reverseRatio : gearRatios[currentGear - 1]) * finalDrive;
+        float rawRpm = (rearRpmL + rearRpmR) * 0.5f * driveRatio;
+        UpdateEngineRpm(rawRpm, dt);
 
-        // Gearbox auto-shift logic
-        shiftCooldown -= Time.fixedDeltaTime;
-        if (!isShifting && shiftCooldown <= 0f)
-        {
-            float[] minKmhForUpshift = { 55f, 95f, 135f, 175f, 220f };
-            float[] maxKmhForDownshift = { 45f, 80f, 120f, 160f, 205f };
+        // --- 3. Steering ---
+        UpdateSteering(speedMs, speedKmh, dt);
 
-            bool canUpshift = currentGear < gearRatios.Length
-                && currentRpm > shiftUpRpm
-                && accelInput > 0.15f
-                && speedKmh > minKmhForUpshift[currentGear - 1];
+        // --- 4. Drive torque, traction control, limited-slip diff ---
+        ApplyDriveTorque(rawRpm, driveRatio, speedKmh, forwardSpeed, rearRpmL, rearRpmR, dt);
 
-            bool canDownshift = currentGear > 1
-                && (currentRpm < shiftDownRpm || speedKmh < maxKmhForDownshift[currentGear - 2])
-                && (brakeInput > 0.08f || speedKmh < 25f);
+        // --- 5. Brakes & tyres ---
+        ApplyBraking(forwardSpeed);
+        ApplyFrictionCurves(handbrake);
 
-            if (canUpshift)
-            {
-                currentGear++;
-                isShifting = true;
-                shiftTimer = shiftTime;
-                shiftCooldown = MIN_SHIFT_INTERVAL;
-            }
-            else if (canDownshift)
-            {
-                currentGear--;
-                isShifting = true;
-                shiftTimer = shiftTime * 0.7f;
-                shiftCooldown = MIN_SHIFT_INTERVAL * 0.7f;
-
-                // Rev-match blip: surge RPM to match the higher lower-gear ratio
-                float ratioMultiplier = gearRatios[currentGear - 1] / gearRatios[currentGear];
-                currentRpm = Mathf.Clamp(currentRpm * ratioMultiplier, idleRpm, redlineRpm * 0.94f);
-            }
-        }
-        else if (isShifting)
-        {
-            shiftTimer -= Time.fixedDeltaTime;
-            if (shiftTimer <= 0f) isShifting = false;
-        }
-
-        float currentGearRatio = gearRatios[currentGear - 1];
-        float totalDriveRatio = currentGearRatio * finalDrive;
-
-        // Match RPM to driveshaft with smooth response
-        float targetRpm = avgRearWheelRpm * totalDriveRatio;
-        targetRpm = Mathf.Clamp(targetRpm, idleRpm, redlineRpm);
-        if (accelInput < 0.05f && !handbrake && !isShifting)
-        {
-            targetRpm = Mathf.Max(idleRpm, targetRpm * 0.96f + idleRpm * 0.04f);
-        }
-        float rpmBlendSpeed = isShifting ? 24f : 15f;
-        currentRpm = Mathf.Lerp(currentRpm, targetRpm, rpmBlendSpeed * Time.fixedDeltaTime);
-        currentRpm = Mathf.Clamp(currentRpm, idleRpm, redlineRpm);
-
-        // --- 3. ACKERMANN STEERING & COUNTER-STEER ASSIST ---
-        float speedRatio = Mathf.Clamp01(speedKmh / 220f);
-        float currentMaxSteer = Mathf.Lerp(maxSteer, highSpeedSteer, speedRatio);
-        float dynamicRate = Mathf.Lerp(steerRate, 160f, speedRatio);
-
-        // Counter-steer assist when rear steps out (slip angle detection)
-        float rearSlipAngle = 0f;
-        if (speedMs > 5f && rearLeft != null && rearLeft.GetGroundHit(out WheelHit rHit))
-        {
-            rearSlipAngle = rHit.sidewaysSlip;
-        }
-        float assistAngle = Mathf.Clamp(-rearSlipAngle * counterSteerAssist * 25f, -8f, 8f);
-
-        float targetSteer = (steerInput * currentMaxSteer) + assistAngle;
-        if (steerInput != 0f)
-            currentSteer = Mathf.MoveTowards(currentSteer, targetSteer, dynamicRate * Time.fixedDeltaTime);
-        else
-            currentSteer = Mathf.MoveTowards(currentSteer, assistAngle, steerReturnRate * Time.fixedDeltaTime);
-
-        ApplyAckermannSteering(currentSteer);
-
-        // --- 4. MOTOR TORQUE & LIMITED SLIP DIFFERENTIAL (LSD) ---
-        bool reverseMode = brakeInput > 0.1f && forwardSpeed < 0.8f;
-
-        if (reverseMode)
-        {
-            float revTorque = forwardSpeed > -reverseTopKmh / 3.6f ? engineTorque * 0.6f : 0f;
-            if (rearLeft != null) rearLeft.motorTorque = -revTorque;
-            if (rearRight != null) rearRight.motorTorque = -revTorque;
-            if (frontLeft != null) frontLeft.brakeTorque = 0f;
-            if (frontRight != null) frontRight.brakeTorque = 0f;
-        }
-        else
-        {
-            float shiftMultiplier = isShifting ? 0.20f : 1.0f;
-            float torqueFactor = CalculateEngineTorqueCurve(currentRpm, idleRpm, redlineRpm);
-            float axleTorque = engineTorque * torqueFactor * totalDriveRatio * accelInput * shiftMultiplier;
-
-            // Progressive launch power scaling to prevent violent low-speed tire spin
-            float launchFactor = Mathf.Clamp(0.50f + 0.50f * (speedKmh / 30f), 0.50f, 1.0f);
-            axleTorque *= launchFactor;
-
-            // Proportional Racing Traction Control (TCS) — smooth modulation with 0.65 floor
-            if (enableTCS)
-            {
-                float slipL = 0f, slipR = 0f;
-                if (rearLeft != null && rearLeft.GetGroundHit(out WheelHit hL)) slipL = Mathf.Max(0f, hL.forwardSlip);
-                if (rearRight != null && rearRight.GetGroundHit(out WheelHit hR)) slipR = Mathf.Max(0f, hR.forwardSlip);
-                float maxSlip = Mathf.Max(slipL, slipR);
-
-                if (maxSlip > tcsSlipThreshold)
-                {
-                    float excess = maxSlip - tcsSlipThreshold;
-                    float cut = Mathf.Clamp(1.0f - excess * 0.85f, 0.65f, 1.0f);
-                    axleTorque *= cut;
-                }
-            }
-
-            // 1.5-Way Limited Slip Differential (LSD) torque bias
-            float diffBiasL = 0.5f;
-            float diffBiasR = 0.5f;
-            float rpmDiff = rearRpmL - rearRpmR;
-            if (Mathf.Abs(rpmDiff) > 5f)
-            {
-                // Transfer torque away from the faster spinning wheel to the wheel with grip
-                float biasFactor = Mathf.Clamp(rpmDiff / 60f, -0.22f, 0.22f);
-                diffBiasL = 0.5f - biasFactor;
-                diffBiasR = 0.5f + biasFactor;
-            }
-
-            if (rearLeft != null) rearLeft.motorTorque = axleTorque * diffBiasL * 2f;
-            if (rearRight != null) rearRight.motorTorque = axleTorque * diffBiasR * 2f;
-
-            // --- 5. BRAKING & RACING ABS ---
-            ApplyBraking(forwardSpeed);
-
-            // Handbrake friction override
-            ApplyFrictionCurves(handbrake);
-        }
-
-        // --- 6. AERODYNAMIC DOWNFORCE & DRAG ---
+        // --- 6. Aerodynamics ---
         float downforce = Mathf.Min(downforceCap, downforceCoeff * speedMs * speedMs);
         if (downforce > 0f)
         {
-            // Front / rear downforce distribution (42% front, 58% rear)
             Vector3 frontPoint = transform.position + transform.forward * 1.1f;
             Vector3 rearPoint = transform.position - transform.forward * 1.1f;
             rb.AddForceAtPosition(-transform.up * (downforce * 0.42f), frontPoint, ForceMode.Force);
             rb.AddForceAtPosition(-transform.up * (downforce * 0.58f), rearPoint, ForceMode.Force);
         }
+        rb.AddForce(VehicleMath.AeroDrag(velocity, aeroDragCoeff * frontalArea), ForceMode.Force);
 
-        // Aerodynamic Drag
-        float aeroDrag = 0.5f * 1.225f * aeroDragCoeff * (speedMs * speedMs);
-        rb.AddForce(-transform.forward * (aeroDrag * Mathf.Sign(forwardSpeed)), ForceMode.Force);
+        // --- 7. Flip recovery ---
+        UpdateFlipRecovery(speedMs, dt);
+    }
 
-        // --- 7. DYNAMIC CHASSIS PITCH & ROLL ---
-        if (chassisModel != null)
+    private void UpdateGearbox(float dt, float forwardSpeed, float wheelRadius)
+    {
+        shiftCooldown -= dt;
+        if (isShifting)
         {
-            // Lateral G acceleration roll
-            float latAccel = (speedMs * rb.angularVelocity.y) / 9.81f;
-            float targetRoll = Mathf.Clamp(-latAccel * bodyRollCoeff, -5.5f, 5.5f);
-            currentRoll = Mathf.Lerp(currentRoll, targetRoll, chassisDamping * Time.fixedDeltaTime);
+            shiftTimer -= dt;
+            if (shiftTimer <= 0f) isShifting = false;
+            return;
+        }
+        if (isReversing)
+        {
+            currentGear = 1;
+            return;
+        }
+        if (shiftCooldown > 0f) return;
 
-            // Longitudinal pitch (brake dive / acceleration squat)
-            float accelG = (forwardSpeed > 0f ? (accelInput * 0.8f - brakeInput * 1.2f) : 0f);
-            float targetPitch = Mathf.Clamp(-accelG * bodyPitchCoeff, -2.5f, 2.0f);
-            currentPitch = Mathf.Lerp(currentPitch, targetPitch, chassisDamping * Time.fixedDeltaTime);
+        var settings = new VehicleMath.ShiftSettings
+        {
+            upRpm = shiftUpRpm,
+            downRpm = shiftDownRpm,
+            brakeDownshiftRpm = brakeDownshiftRpm,
+            kickdownRpm = kickdownRpm,
+            upshiftSpeedFraction = upshiftSpeedFraction
+        };
+        int change = VehicleMath.GearChange(currentGear, gearRatios, finalDrive, wheelRadius,
+            currentRpm, Mathf.Max(0f, forwardSpeed), accelInput, brakeInput, settings);
 
-            chassisModel.localRotation = Quaternion.Euler(currentPitch, 0f, currentRoll);
+        if (change > 0)
+        {
+            currentGear++;
+            isShifting = true;
+            shiftTimer = shiftTime;
+            shiftCooldown = MIN_SHIFT_INTERVAL;
+        }
+        else if (change < 0)
+        {
+            currentGear--;
+            isShifting = true;
+            shiftTimer = shiftTime * 0.7f;
+            shiftCooldown = MIN_SHIFT_INTERVAL * 0.7f;
+            // Rev-match blip
+            float ratioMultiplier = gearRatios[currentGear - 1] / gearRatios[currentGear];
+            currentRpm = Mathf.Clamp(currentRpm * ratioMultiplier, idleRpm, redlineRpm * 0.94f);
+        }
+    }
+
+    private void UpdateEngineRpm(float rawRpm, float dt)
+    {
+        float targetRpm = Mathf.Clamp(rawRpm, idleRpm, redlineRpm);
+        if (accelInput < 0.05f && !isReversing && !handbrake && !isShifting)
+            targetRpm = Mathf.Max(idleRpm, targetRpm * 0.96f + idleRpm * 0.04f);
+        float blend = isShifting ? 24f : 15f;
+        currentRpm = Mathf.Clamp(Mathf.Lerp(currentRpm, targetRpm, blend * dt), idleRpm, redlineRpm);
+    }
+
+    private void UpdateSteering(float speedMs, float speedKmh, float dt)
+    {
+        float speedRatio = Mathf.Clamp01(speedKmh / 220f);
+        float currentMaxSteer = Mathf.Lerp(maxSteer, highSpeedSteer, speedRatio);
+        float dynamicRate = Mathf.Lerp(steerRate, 160f, speedRatio);
+
+        float assist = 0f;
+        if (speedMs > 5f && counterSteerAssist > 0f && !isReversing)
+        {
+            float frontSlip = (SidewaysSlip(frontLeft) + SidewaysSlip(frontRight)) * 0.5f;
+            float rearSlip = (SidewaysSlip(rearLeft) + SidewaysSlip(rearRight)) * 0.5f;
+            assist = VehicleMath.CounterSteerAngle(frontSlip, rearSlip, steerInput,
+                counterSteerAssist, counterSteerDeadband, MAX_ASSIST_ANGLE);
         }
 
-        // --- 8. AUTO FLIP RECOVERY ---
-        if (transform.up.y < 0.25f && speedMs < 2f)
+        float target = steerInput * currentMaxSteer + assist;
+        float rate = steerInput != 0f ? dynamicRate : steerReturnRate;
+        currentSteer = Mathf.MoveTowards(currentSteer, target, rate * dt);
+
+        if (frontLeft == null || frontRight == null) return;
+        Vector2 angles = VehicleMath.Ackermann(currentSteer, wheelbase, trackWidth, maxSteer);
+        frontLeft.steerAngle = angles.x;
+        frontRight.steerAngle = angles.y;
+    }
+
+    private void ApplyDriveTorque(float rawRpm, float driveRatio, float speedKmh, float forwardSpeed,
+        float rearRpmL, float rearRpmR, float dt)
+    {
+        float pedal = isReversing ? brakeInput : accelInput;
+        float torque = engineTorque * VehicleMath.TorqueCurve(currentRpm, idleRpm, redlineRpm) * driveRatio * pedal;
+
+        if (isShifting) torque *= 0.20f;
+        torque *= Mathf.Clamp(0.50f + 0.50f * (speedKmh / 30f), 0.50f, 1.0f); // soften launches
+        torque *= VehicleMath.RevLimiterFactor(rawRpm, redlineRpm, revLimiterRange);
+        if (isReversing)
+            torque *= Mathf.Clamp01((reverseTopKmh + forwardSpeed * 3.6f) / 5f);
+
+        if (enableTCS)
         {
-            rb.linearVelocity = Vector3.zero;
-            rb.angularVelocity = Vector3.zero;
-            Quaternion flat = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
-            Vector3 spot = transform.position + Vector3.up * 1.0f;
-            rb.position = spot;
-            rb.rotation = flat;
-            transform.SetPositionAndRotation(spot, flat);
-            Physics.SyncTransforms();
+            float spin = Mathf.Max(SpinSlip(rearLeft), SpinSlip(rearRight));
+            float target = VehicleMath.TractionFactor(spin, tcsSlipThreshold, tcsGain, tcsMinTorque);
+            // Cut immediately, restore gradually.
+            tcsFactor = target < tcsFactor ? target : Mathf.MoveTowards(tcsFactor, target, TCS_RECOVER_RATE * dt);
         }
+        else
+        {
+            tcsFactor = 1f;
+        }
+        torque *= tcsFactor;
+
+        VehicleMath.LsdSplit(rearRpmL, rearRpmR, out float biasL, out float biasR);
+        float sign = isReversing ? -1f : 1f;
+        if (rearLeft != null) rearLeft.motorTorque = sign * torque * biasL;
+        if (rearRight != null) rearRight.motorTorque = sign * torque * biasR;
+    }
+
+    // Wheelspin amount in the current drive direction.
+    private float SpinSlip(WheelCollider wc)
+    {
+        if (wc == null || !wc.GetGroundHit(out WheelHit hit)) return 0f;
+        return isReversing ? Mathf.Abs(hit.forwardSlip) : Mathf.Max(0f, hit.forwardSlip);
+    }
+
+    static float SidewaysSlip(WheelCollider wc)
+    {
+        return wc != null && wc.GetGroundHit(out WheelHit hit) ? hit.sidewaysSlip : 0f;
+    }
+
+    private void ApplyBraking(float forwardSpeed)
+    {
+        var cmd = VehicleMath.Brakes(brakeInput, handbrake, accelInput, forwardSpeed,
+            brakeFront, brakeRear, handbrakeTorque, engineBrakeTorque);
+        SetBrake(frontLeft, cmd.front, 0f);
+        SetBrake(frontRight, cmd.front, 0f);
+        SetBrake(rearLeft, cmd.rear, cmd.rearFixed);
+        SetBrake(rearRight, cmd.rear, cmd.rearFixed);
+    }
+
+    private void SetBrake(WheelCollider wc, float footTorque, float fixedTorque)
+    {
+        if (wc == null) return;
+        float abs = 1f;
+        if (enableABS && footTorque > 0f && wc.GetGroundHit(out WheelHit hit))
+            abs = VehicleMath.AbsFactor(hit.forwardSlip);
+        wc.brakeTorque = VehicleMath.WheelBrakeTorque(footTorque, abs, fixedTorque);
     }
 
     private void ApplyAntiRollBar(WheelCollider left, WheelCollider right, float stiffness)
@@ -495,7 +459,6 @@ public class CarController : MonoBehaviour
 
         float travelL = 1.0f;
         float travelR = 1.0f;
-
         bool groundedL = left.GetGroundHit(out WheelHit hitL);
         bool groundedR = right.GetGroundHit(out WheelHit hitR);
 
@@ -505,101 +468,27 @@ public class CarController : MonoBehaviour
             travelR = (-right.transform.InverseTransformPoint(hitR.point).y - right.radius) / right.suspensionDistance;
 
         float antiRollForce = (travelL - travelR) * stiffness;
-
         if (groundedL)
             rb.AddForceAtPosition(left.transform.up * -antiRollForce, left.transform.position);
         if (groundedR)
             rb.AddForceAtPosition(right.transform.up * antiRollForce, right.transform.position);
     }
 
-    private void ApplyAckermannSteering(float steerAngle)
+    private void UpdateFlipRecovery(float speedMs, float dt)
     {
-        if (frontLeft == null || frontRight == null) return;
+        if (transform.up.y < 0.25f && speedMs < 2f) flipTimer += dt;
+        else flipTimer = 0f;
+        if (flipTimer < flipRecoverDelay) return;
 
-        if (Mathf.Abs(steerAngle) < 0.01f)
-        {
-            frontLeft.steerAngle = 0f;
-            frontRight.steerAngle = 0f;
-            return;
-        }
-
-        // Ackermann geometry: inner wheel turns sharper than outer wheel
-        float rad = steerAngle * Mathf.Deg2Rad;
-        float turnRadius = wheelbase / Mathf.Tan(Mathf.Abs(rad));
-
-        if (steerAngle > 0f) // Turn Right
-        {
-            float rightInner = Mathf.Atan(wheelbase / (turnRadius - trackWidth * 0.5f)) * Mathf.Rad2Deg;
-            float leftOuter = Mathf.Atan(wheelbase / (turnRadius + trackWidth * 0.5f)) * Mathf.Rad2Deg;
-            frontRight.steerAngle = Mathf.Clamp(rightInner, -maxSteer, maxSteer);
-            frontLeft.steerAngle = Mathf.Clamp(leftOuter, -maxSteer, maxSteer);
-        }
-        else // Turn Left
-        {
-            float leftInner = -Mathf.Atan(wheelbase / (turnRadius - trackWidth * 0.5f)) * Mathf.Rad2Deg;
-            float rightOuter = -Mathf.Atan(wheelbase / (turnRadius + trackWidth * 0.5f)) * Mathf.Rad2Deg;
-            frontLeft.steerAngle = Mathf.Clamp(leftInner, -maxSteer, maxSteer);
-            frontRight.steerAngle = Mathf.Clamp(rightOuter, -maxSteer, maxSteer);
-        }
-    }
-
-    private void ApplyBraking(float forwardSpeed)
-    {
-        if (brakeInput > 0.08f && forwardSpeed >= 0.8f)
-        {
-            float fFront = brakeInput * brakeFront;
-            float fRear = brakeInput * brakeRear;
-
-            // Racing ABS modulation
-            if (enableABS)
-            {
-                fFront *= GetABSFactor(frontLeft);
-                fFront *= GetABSFactor(frontRight);
-                fRear *= GetABSFactor(rearLeft);
-                fRear *= GetABSFactor(rearRight);
-            }
-
-            if (frontLeft != null) frontLeft.brakeTorque = fFront;
-            if (frontRight != null) frontRight.brakeTorque = fFront;
-            if (rearLeft != null) rearLeft.brakeTorque = fRear;
-            if (rearRight != null) rearRight.brakeTorque = fRear;
-        }
-        else if (accelInput < 0.05f && forwardSpeed > 1.0f)
-        {
-            // Engine overrun braking
-            if (frontLeft != null) frontLeft.brakeTorque = 0f;
-            if (frontRight != null) frontRight.brakeTorque = 0f;
-            if (rearLeft != null) rearLeft.brakeTorque = engineBrakeTorque;
-            if (rearRight != null) rearRight.brakeTorque = engineBrakeTorque;
-        }
-        else if (handbrake)
-        {
-            if (frontLeft != null) frontLeft.brakeTorque = 0f;
-            if (frontRight != null) frontRight.brakeTorque = 0f;
-            if (rearLeft != null) rearLeft.brakeTorque = handbrakeTorque;
-            if (rearRight != null) rearRight.brakeTorque = handbrakeTorque;
-        }
-        else
-        {
-            if (frontLeft != null) frontLeft.brakeTorque = 0f;
-            if (frontRight != null) frontRight.brakeTorque = 0f;
-            if (rearLeft != null) rearLeft.brakeTorque = 0f;
-            if (rearRight != null) rearRight.brakeTorque = 0f;
-        }
-    }
-
-    private float GetABSFactor(WheelCollider wc)
-    {
-        if (wc == null) return 1.0f;
-        if (wc.GetGroundHit(out WheelHit hit))
-        {
-            float absSlip = Mathf.Abs(hit.forwardSlip);
-            if (absSlip > 0.16f)
-            {
-                return Mathf.Clamp01(1.0f - (absSlip - 0.16f) * 2.5f);
-            }
-        }
-        return 1.0f;
+        flipTimer = 0f;
+        rb.linearVelocity = Vector3.zero;
+        rb.angularVelocity = Vector3.zero;
+        Quaternion flat = Quaternion.Euler(0f, transform.eulerAngles.y, 0f);
+        Vector3 spot = transform.position + Vector3.up * 1.0f;
+        rb.position = spot;
+        rb.rotation = flat;
+        transform.SetPositionAndRotation(spot, flat);
+        Physics.SyncTransforms();
     }
 
     void LateUpdate()
@@ -608,6 +497,27 @@ public class CarController : MonoBehaviour
         SyncWheelVisual(frontRight, visualFR, caliperFR);
         SyncWheelVisual(rearLeft, visualRL, caliperRL);
         SyncWheelVisual(rearRight, visualRR, caliperRR);
+        UpdateBodyLean(Time.deltaTime);
+    }
+
+    // Visual only: runs per rendered frame so it stays smooth with Rigidbody interpolation.
+    private void UpdateBodyLean(float dt)
+    {
+        if (chassisModel == null || rb == null) return;
+
+        float speedMs = rb.linearVelocity.magnitude;
+        float forwardSpeed = Vector3.Dot(rb.linearVelocity, transform.forward);
+        float t = Mathf.Clamp01(chassisDamping * dt);
+
+        float latAccel = speedMs * rb.angularVelocity.y / 9.81f;
+        float targetRoll = Mathf.Clamp(-latAccel * bodyRollCoeff, -5.5f, 5.5f);
+        currentRoll = Mathf.Lerp(currentRoll, targetRoll, t);
+
+        float accelG = forwardSpeed > 0f ? accelInput * 0.8f - brakeInput * 1.2f : 0f;
+        float targetPitch = Mathf.Clamp(-accelG * bodyPitchCoeff, -2.5f, 2.0f);
+        currentPitch = Mathf.Lerp(currentPitch, targetPitch, t);
+
+        chassisModel.localRotation = Quaternion.Euler(currentPitch, 0f, currentRoll);
     }
 
     static void SyncWheelVisual(WheelCollider wc, Transform spinVisual, Transform caliperVisual)
@@ -635,10 +545,18 @@ public class CarController : MonoBehaviour
             rb.position = targetPos;
             rb.rotation = targetRot;
         }
-
-        transform.position = targetPos;
-        transform.rotation = targetRot;
+        transform.SetPositionAndRotation(targetPos, targetRot);
         Physics.SyncTransforms();
+
+        foreach (var wc in new[] { frontLeft, frontRight, rearLeft, rearRight })
+        {
+            if (wc == null) continue;
+            wc.motorTorque = 0f;
+            wc.brakeTorque = 0f;
+            wc.steerAngle = 0f;
+            wc.rotationSpeed = 0f;
+        }
+        ApplyFrictionCurves(false);
 
         currentGear = 1;
         currentRpm = idleRpm;
@@ -646,6 +564,10 @@ public class CarController : MonoBehaviour
         currentPitch = 0f;
         currentSteer = 0f;
         isShifting = false;
+        isReversing = false;
         shiftTimer = 0f;
+        shiftCooldown = 0f;
+        tcsFactor = 1f;
+        flipTimer = 0f;
     }
 }
