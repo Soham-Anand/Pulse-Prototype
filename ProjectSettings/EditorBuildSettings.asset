@@ -8,6 +8,18 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/SampleScene.unity
     guid: 99c9720ab356a0642a771bea13969a05
+  - enabled: 1
+    path: Assets/Scenes/CliffStuntScene.unity
+    guid: b7000645bed2741eba823e7709d6a451
+  - enabled: 1
+    path: Assets/Scenes/PulseCityScene.unity
+    guid: bfa9683841cb94268812735f713ea5b6
+  - enabled: 1
+    path: Assets/Scenes/ShowroomScene.unity
+    guid: 3f6c5835e220649c58ab63145b4b62b6
+  - enabled: 1
+    path: Assets/Scenes/WorldTourScene.unity
+    guid: 709f1ada87215445ebac4f022954aa69
   m_configObjects:
     com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

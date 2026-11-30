@@ -115,3 +115,9 @@ InitTestScene*.unity*
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# Local builds, macOS metadata & screenshots
+Build1/
+.DS_Store
+**/.DS_Store
+Screenshots/

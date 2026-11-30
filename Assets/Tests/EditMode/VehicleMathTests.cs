@@ -14,6 +14,7 @@ public class VehicleMathTests
         downRpm = 3200f,
         brakeDownshiftRpm = 6500f,
         kickdownRpm = 6000f,
+        maxDownshiftRpm = 8000f,
         upshiftSpeedFraction = 0.85f
     };
 
@@ -125,14 +126,55 @@ public class VehicleMathTests
     }
 
     [Test]
-    public void TorqueCurve_PeaksMidRange()
+    public void TorsoTorque_MatchesPeakAndPower()
     {
-        float low = VehicleMath.TorqueCurve(1000f, 900f, 9000f);
-        float peak = VehicleMath.TorqueCurve(900f + 0.65f * 8100f, 900f, 9000f);
-        float top = VehicleMath.TorqueCurve(9000f, 900f, 9000f);
-        Assert.AreEqual(1f, peak, 1e-4f);
-        Assert.Less(low, peak);
-        Assert.Less(top, peak);
+        Assert.AreEqual(470f, VehicleMath.TorsoTorqueNm(6100f), 0.01f, "470 Nm at 6100 rpm");
+        Assert.AreEqual(375f, VehicleMath.PowerKw(VehicleMath.TorsoTorqueNm(8400f), 8400f), 2f, "510 PS (375 kW) at 8400 rpm");
+        for (float rpm = 900f; rpm <= 9000f; rpm += 100f)
+            Assert.LessOrEqual(VehicleMath.TorsoTorqueNm(rpm), 470f + 1e-3f, $"no more than peak at {rpm}");
+    }
+
+    [Test]
+    public void TorsoTorqueCurve_IsNormalisedToPeak()
+    {
+        var curve = VehicleMath.TorsoTorqueCurve();
+        Assert.AreEqual(1f, curve.Evaluate(6100f), 1e-3f);
+        Assert.AreEqual(426f / 470f, curve.Evaluate(8400f), 1e-3f);
+    }
+
+    [Test]
+    public void ClutchSlip_HoldsLaunchRpmUntilWheelsCatchUp()
+    {
+        Assert.AreEqual(4500f, VehicleMath.ClutchSlipRpm(0f, 1f, 900f, 4500f));
+        Assert.AreEqual(2700f, VehicleMath.ClutchSlipRpm(0f, 0.5f, 900f, 4500f), 1e-3f);
+        Assert.AreEqual(900f, VehicleMath.ClutchSlipRpm(0f, 0f, 900f, 4500f));
+        Assert.AreEqual(6000f, VehicleMath.ClutchSlipRpm(6000f, 1f, 900f, 4500f));
+    }
+
+    [Test]
+    public void EngineDrag_RisesWithRpm()
+    {
+        float low = VehicleMath.EngineDragTorque(900f, 900f, 9000f, 70f);
+        float high = VehicleMath.EngineDragTorque(9000f, 900f, 9000f, 70f);
+        Assert.AreEqual(17.5f, low, 1e-3f);
+        Assert.AreEqual(70f, high, 1e-3f);
+    }
+
+    [Test]
+    public void EngineBrake_FadesOutNearIdle()
+    {
+        Assert.AreEqual(0f, VehicleMath.EngineBrakeFade(900f, 900f));
+        Assert.AreEqual(0f, VehicleMath.EngineBrakeFade(0f, 900f));
+        Assert.AreEqual(1f, VehicleMath.EngineBrakeFade(1350f, 900f), 1e-4f);
+        Assert.AreEqual(1f, VehicleMath.EngineBrakeFade(5000f, 900f));
+    }
+
+    [Test]
+    public void UpshiftRpm_BlendsWithThrottle()
+    {
+        Assert.AreEqual(4500f, VehicleMath.UpshiftRpm(0f, 4500f, 8700f));
+        Assert.AreEqual(8700f, VehicleMath.UpshiftRpm(1f, 4500f, 8700f));
+        Assert.AreEqual(6600f, VehicleMath.UpshiftRpm(0.5f, 4500f, 8700f), 1e-3f);
     }
 
     [Test]
@@ -145,21 +187,77 @@ public class VehicleMathTests
     // ---------------- Traction control & differential ----------------
 
     [Test]
-    public void Tcs_NoCutBelowThreshold()
+    public void Tcs_CutsTorqueWhenSpinExceedsTarget()
     {
-        Assert.AreEqual(1f, VehicleMath.TractionFactor(0.15f, 0.2f, 3f, 0.15f));
+        float f = VehicleMath.TractionControlStep(1f, 0.30f, 0.10f, 40f, 0.02f, 0.1f);
+        Assert.AreEqual(0.84f, f, 1e-4f);
     }
 
     [Test]
-    public void Tcs_CutsProportionally_AboveThreshold()
+    public void Tcs_RestoresTorqueWhenBelowTarget_UpToFull()
     {
-        Assert.AreEqual(0.7f, VehicleMath.TractionFactor(0.3f, 0.2f, 3f, 0.15f), 1e-4f);
+        Assert.AreEqual(0.58f, VehicleMath.TractionControlStep(0.5f, 0.0f, 0.10f, 40f, 0.02f, 0.1f), 1e-4f);
+        Assert.AreEqual(1f, VehicleMath.TractionControlStep(0.99f, 0.0f, 0.10f, 40f, 0.02f, 0.1f));
     }
 
     [Test]
     public void Tcs_RespectsFloor()
     {
-        Assert.AreEqual(0.15f, VehicleMath.TractionFactor(1.0f, 0.2f, 3f, 0.15f), 1e-4f);
+        Assert.AreEqual(0.1f, VehicleMath.TractionControlStep(0.12f, 1.0f, 0.10f, 40f, 0.02f, 0.1f), 1e-4f);
+    }
+
+    [Test]
+    public void ForwardSlip_MatchesWheelColliderDefinition()
+    {
+        Assert.AreEqual(0f, VehicleMath.ForwardSlip(20f, 20f));
+        Assert.AreEqual(0.5f, VehicleMath.ForwardSlip(20f, 10f), 1e-5f, "wheelspin: (20-10)/20");
+        Assert.AreEqual(-1f, VehicleMath.ForwardSlip(0f, 10f), 1e-5f, "locked wheel");
+        Assert.AreEqual(0.5f, VehicleMath.ForwardSlip(0.5f, 0f), 1e-5f, "1 m/s floor near standstill");
+    }
+
+    [Test]
+    public void DrivenWheelMass_AddsEngineInertiaThroughGearing()
+    {
+        // 25 kg, 0.34 m wheel: I = 1.445. Engine 0.15 kg·m² through 14.74:1 shared by 2 wheels: +16.29.
+        float m = VehicleMath.DrivenWheelMass(25f, 0.34f, 0.15f, 14.7375f);
+        float expectedI = 0.5f * 25f * 0.34f * 0.34f + 0.15f * 14.7375f * 14.7375f / 2f;
+        Assert.AreEqual(2f * expectedI / (0.34f * 0.34f), m, 0.01f);
+        Assert.AreEqual(25f, VehicleMath.DrivenWheelMass(25f, 0.34f, 0.15f, 0f), 1e-4f, "clutch open: wheel only");
+        Assert.Greater(VehicleMath.DrivenWheelMass(25f, 0.34f, 0.15f, 14.7f), VehicleMath.DrivenWheelMass(25f, 0.34f, 0.15f, 3.3f), "low gears feel heavier");
+    }
+
+    // ---------------- Stability control ----------------
+
+    [Test]
+    public void Sideslip_SignAndMagnitude()
+    {
+        Assert.AreEqual(0f, VehicleMath.SideslipDegrees(new Vector3(0f, 0f, 30f)));
+        Assert.AreEqual(45f, VehicleMath.SideslipDegrees(new Vector3(10f, 0f, 10f)), 1e-3f, "moving toward its right");
+        Assert.AreEqual(-10f, VehicleMath.SideslipDegrees(new Vector3(-30f * Mathf.Tan(10f * Mathf.Deg2Rad), 0f, 30f)), 1e-3f);
+        Assert.AreEqual(0f, VehicleMath.SideslipDegrees(new Vector3(2f, 0f, 1f)), "ignored below 3 m/s forward");
+    }
+
+    [Test]
+    public void Stability_InterventionRampsBetweenThresholds()
+    {
+        Assert.AreEqual(0f, VehicleMath.StabilityIntervention(4f, 5f, 12f));
+        Assert.AreEqual(0.5f, VehicleMath.StabilityIntervention(-8.5f, 5f, 12f), 1e-4f);
+        Assert.AreEqual(1f, VehicleMath.StabilityIntervention(20f, 5f, 12f));
+    }
+
+    [Test]
+    public void Stability_BrakesOutsideFrontWheel()
+    {
+        // Sliding toward the right (positive sideslip) = rear stepping out in a left turn: brake the right front.
+        Assert.AreEqual(1, VehicleMath.StabilityBrakeSide(8f));
+        Assert.AreEqual(-1, VehicleMath.StabilityBrakeSide(-8f));
+    }
+
+    [Test]
+    public void WheelSensorSpeed_AveragesFrontWheels()
+    {
+        // 600 and 400 rpm on a 0.33 m wheel: mean 500 rpm = 17.28 m/s.
+        Assert.AreEqual(17.279f, VehicleMath.WheelSensorSpeed(600f, -400f, 0.33f), 1e-2f);
     }
 
     [Test]
@@ -191,9 +289,9 @@ public class VehicleMathTests
     // ---------------- Brakes ----------------
 
     [Test]
-    public void Handbrake_WinsOverEngineBraking_WhenCoasting()
+    public void Handbrake_AppliesWhenCoasting()
     {
-        var c = VehicleMath.Brakes(0f, true, 0f, 20f, 2600f, 1800f, 2000f, 300f);
+        var c = VehicleMath.Brakes(0f, true, 20f, 2600f, 1800f, 2000f);
         Assert.AreEqual(2000f, c.rearFixed);
         Assert.AreEqual(0f, c.front);
     }
@@ -201,7 +299,7 @@ public class VehicleMathTests
     [Test]
     public void Handbrake_AppliesTogetherWithFootBrake()
     {
-        var c = VehicleMath.Brakes(1f, true, 0f, 20f, 2600f, 1800f, 2000f, 300f);
+        var c = VehicleMath.Brakes(1f, true, 20f, 2600f, 1800f, 2000f);
         Assert.AreEqual(2600f, c.front);
         Assert.AreEqual(1800f, c.rear);
         Assert.AreEqual(2000f, c.rearFixed);
@@ -209,21 +307,58 @@ public class VehicleMathTests
     }
 
     [Test]
-    public void EngineBraking_OnlyWhenCoastingForward()
+    public void NoBrakeTorque_WhenOffBothPedals()
     {
-        Assert.AreEqual(300f, VehicleMath.Brakes(0f, false, 0f, 20f, 2600f, 1800f, 2000f, 300f).rearFixed);
-        Assert.AreEqual(0f, VehicleMath.Brakes(0f, false, 1f, 20f, 2600f, 1800f, 2000f, 300f).rearFixed);
-        Assert.AreEqual(0f, VehicleMath.Brakes(1f, false, 0f, 20f, 2600f, 1800f, 2000f, 300f).rearFixed);
+        var c = VehicleMath.Brakes(0f, false, 20f, 2600f, 1800f, 2000f);
+        Assert.AreEqual(0f, c.front);
+        Assert.AreEqual(0f, c.rear);
+        Assert.AreEqual(0f, c.rearFixed);
     }
 
     [Test]
     public void BrakesReleased_InReverseRange()
     {
         // Brake pedal held while nearly stopped means "reverse": no brake torque.
-        var c = VehicleMath.Brakes(1f, false, 0f, 0.3f, 2600f, 1800f, 2000f, 300f);
+        var c = VehicleMath.Brakes(1f, false, 0.3f, 2600f, 1800f, 2000f);
         Assert.AreEqual(0f, c.front);
         Assert.AreEqual(0f, c.rear);
         Assert.AreEqual(0f, c.rearFixed);
+    }
+
+    // ---------------- Tyres ----------------
+
+    [Test]
+    public void CombinedSlip_FullGripWithNoSlipInOtherDirection()
+    {
+        Assert.AreEqual(1f, VehicleMath.CombinedSlipScale(0f, 0.1f));
+    }
+
+    [Test]
+    public void CombinedSlip_SharesGripUpToPeak()
+    {
+        Assert.AreEqual(Mathf.Sqrt(1f - 0.125f), VehicleMath.CombinedSlipScale(0.05f, 0.1f), 1e-4f);
+        Assert.AreEqual(Mathf.Sqrt(0.5f), VehicleMath.CombinedSlipScale(-0.1f, 0.1f), 1e-4f, "sign doesn't matter");
+    }
+
+    [Test]
+    public void CombinedSlip_LockedOrSpinningWheelLosesMostGrip()
+    {
+        Assert.AreEqual(0.35f, VehicleMath.CombinedSlipScale(1.0f, 0.1f, 0.35f), 1e-4f);
+        float prev = 1f;
+        for (float slip = 0f; slip <= 1f; slip += 0.02f)
+        {
+            float v = VehicleMath.CombinedSlipScale(slip, 0.1f, 0.35f);
+            Assert.LessOrEqual(v, prev + 1e-5f, $"never increases with slip ({slip})");
+            prev = v;
+        }
+    }
+
+    [Test]
+    public void RollingResistance_ScalesWithLoad_AndFadesAtRest()
+    {
+        Assert.AreEqual(0.012f * 3500f, VehicleMath.RollingResistance(0.012f, 3500f, 20f), 1e-3f);
+        Assert.AreEqual(0f, VehicleMath.RollingResistance(0.012f, 3500f, 0f));
+        Assert.AreEqual(0f, VehicleMath.RollingResistance(0.012f, -10f, 20f));
     }
 
     [Test]

@@ -95,14 +95,14 @@ public class DrivingMetrics
     public float topSpeed;        // km/h after 60 s full throttle
     public float brake100To0;     // m, normalised to exactly 100 km/h, braking after a short coast
     public float coast150To100;   // s, off throttle
-    public float skidpadLatG;     // average lateral g at full lock, 80 km/h target
-    public float skidpadKmh;      // average speed held during the skidpad run
-    public float highSpeedLatG;   // average lateral g at full lock, 160 km/h target
+    public float skidpadLatG;     // peak sustained cornering g at 80 km/h (ramp-steer)
+    public float skidpadKmh;      // average speed during that peak second
+    public float highSpeedLatG;   // peak sustained cornering g at 160 km/h (ramp-steer)
 
     public override string ToString() =>
         $"0-100 {zeroTo100:F2}s | 0-200 {zeroTo200:F2}s | 0-250 {zeroTo250:F2}s | top {topSpeed:F1} km/h | " +
-        $"brake 100-0 {brake100To0:F1} m | coast 150-100 {coast150To100:F2}s | skidpad {skidpadLatG:F2} g @ {skidpadKmh:F0} km/h | " +
-        $"160 km/h lock {highSpeedLatG:F2} g";
+        $"brake 100-0 {brake100To0:F1} m | coast 150-100 {coast150To100:F2}s | grip {skidpadLatG:F2} g @ {skidpadKmh:F0} km/h | " +
+        $"grip {highSpeedLatG:F2} g @ 160 km/h";
 }
 
 public static class DrivingMeasurements
@@ -149,37 +149,65 @@ public static class DrivingMeasurements
         float d = Vector3.Distance(p0, DrivingHarness.Body.position);
         m.brake100To0 = d * (100f / v0) * (100f / v0);
 
-        // --- Skidpads ---
-        yield return Skidpad(80f, r => { m.skidpadLatG = r.x; m.skidpadKmh = r.y; });
-        yield return Skidpad(160f, r => { m.highSpeedLatG = r.x; });
+        // --- Peak sustained cornering grip (ramp-steer) ---
+        yield return RampSteer(80f, 12f, r => { m.skidpadLatG = r.x; m.skidpadKmh = r.y; });
+        yield return RampSteer(160f, 5f, r => { m.highSpeedLatG = r.x; });
     }
 
-    // Accelerate straight to the target, then hold full lock with a speed controller.
-    // Reports (average lateral g, average km/h) over the last 4 s of a 10 s hold.
-    static IEnumerator Skidpad(float targetKmh, Action<Vector2> report)
+    // Holds a speed while steering is slowly wound on up to maxSteerDeg over 10 s.
+    // Reports (peak 1-second-average centripetal g, average km/h over that second).
+    public static IEnumerator RampSteer(float targetKmh, float maxSteerDeg, Action<Vector2> report)
     {
         yield return DrivingHarness.Respawn();
         DrivingHarness.Inputs(1f, 0f, 0f, false);
         yield return DrivingHarness.Until(() => DrivingHarness.Kmh >= targetKmh, 30f);
 
-        float sumG = 0f, sumV = 0f;
-        int n = 0;
+        int window = Mathf.RoundToInt(1f / Time.fixedDeltaTime);
+        var g = new float[window];
+        var v = new float[window];
+        float sumG = 0f, sumV = 0f, bestG = 0f, bestV = 0f;
         int frames = Mathf.RoundToInt(10f / Time.fixedDeltaTime);
-        int sampleFrom = Mathf.RoundToInt(6f / Time.fixedDeltaTime);
+        var car = DrivingHarness.Car;
         for (int i = 0; i < frames; i++)
         {
-            float v = DrivingHarness.Kmh;
-            float accel = Mathf.Clamp01((targetKmh - v) * 0.15f);
-            DrivingHarness.Inputs(accel, 0f, 1f, false);
+            float kmh = DrivingHarness.Kmh;
+            float steerDeg = maxSteerDeg * i / frames;
+            float steer = Mathf.Clamp(steerDeg / Mathf.Max(1f, car.MaxSteerAt(kmh)), -1f, 1f);
+            float err = targetKmh - kmh;
+            DrivingHarness.Inputs(Mathf.Clamp01(err * 0.15f), err < -3f ? Mathf.Clamp01(-err * 0.05f) : 0f, steer, false);
             yield return null;
-            if (i >= sampleFrom)
+
+            int k = i % window;
+            sumG -= g[k]; sumV -= v[k];
+            g[k] = CentripetalG(); v[k] = DrivingHarness.Kmh;
+            sumG += g[k]; sumV += v[k];
+            // Only count windows where speed stayed near the target.
+            if (i >= window && Mathf.Abs(sumV / window - targetKmh) < targetKmh * 0.08f && sumG / window > bestG)
             {
-                var rb = DrivingHarness.Body;
-                sumG += Mathf.Abs(rb.linearVelocity.magnitude * rb.angularVelocity.y) / 9.81f;
-                sumV += DrivingHarness.Kmh;
-                n++;
+                bestG = sumG / window;
+                bestV = sumV / window;
             }
         }
-        report(new Vector2(sumG / n, sumV / n));
+        report(new Vector2(bestG, bestV));
     }
+
+    static Vector3 lastVelocity;
+    static int lastFrame = -1;
+
+    // Horizontal acceleration perpendicular to the direction of travel, in g, from the
+    // change in velocity since the previous frame. Unlike speed × yaw rate, this isn't
+    // inflated when the car rotates faster than its path curves (a slide or spin).
+    public static float CentripetalG()
+    {
+        Vector3 v = DrivingHarness.Body.linearVelocity;
+        if (lastFrame != Time.frameCount - 1) { lastVelocity = v; lastFrame = Time.frameCount; return 0f; }
+        Vector3 a = (v - lastVelocity) / Time.fixedDeltaTime;
+        lastVelocity = v;
+        lastFrame = Time.frameCount;
+        Vector3 vf = new Vector3(v.x, 0f, v.z);
+        if (vf.sqrMagnitude < 1f) return 0f;
+        Vector3 af = new Vector3(a.x, 0f, a.z);
+        return Vector3.Cross(vf.normalized, af).magnitude / 9.81f;
+    }
+
 }

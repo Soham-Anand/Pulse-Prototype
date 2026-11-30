@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Linq;
 using System.Text;
 using NUnit.Framework;
 using UnityEngine;
@@ -35,6 +36,37 @@ public class DrivingTrace
             sb.Append($" | {w.name[^2..]} fs={h.forwardSlip,5:F2} ss={h.sidewaysSlip,5:F2} bt={w.brakeTorque,5:F0} rpm={w.rpm,6:F0}");
         }
         return sb.ToString();
+    }
+
+    [UnityTest, Explicit("Diagnostic")]
+    public IEnumerator TraceStaticLoads()
+    {
+        var c = DrivingHarness.Car;
+        var b = DrivingHarness.Body;
+        yield return DrivingHarness.Respawn(settleSeconds: 3f);
+        var sb = new StringBuilder("[Trace4]\n");
+        sb.AppendLine($"mass {b.mass} com(local) {b.centerOfMass} worldCom {b.worldCenterOfMass} pos {b.position} autoCom {b.automaticCenterOfMass} inertia {b.inertiaTensor} autoTensor {b.automaticInertiaTensor}");
+        float total = 0f;
+        foreach (var w in new[] { c.frontLeft, c.frontRight, c.rearLeft, c.rearRight })
+        {
+            w.GetGroundHit(out WheelHit h);
+            total += h.force;
+            sb.AppendLine($"{w.name}: force {h.force:F0} N sprungMass {w.sprungMass:F0} kg localPos {c.transform.InverseTransformPoint(w.transform.position)} compression? spring {w.suspensionSpring.spring} target {w.suspensionSpring.targetPosition}");
+        }
+        sb.AppendLine($"sum {total:F0} N vs weight {b.mass * 9.81f:F0} N");
+        var rec = c.gameObject.AddComponent<CollisionRecorder>();
+        yield return DrivingHarness.Seconds(1f);
+        float imp = 0f;
+        foreach (var k in rec.contacts) imp += k.impulse;
+        sb.AppendLine($"body contacts in 1 s: {rec.contacts.Count}, total impulse {imp:F0} N·s (= average {imp:F0} N support), names: {string.Join(",", rec.contacts.ConvertAll(k => k.name).Distinct())}");
+        foreach (var col in c.GetComponentsInChildren<Collider>())
+            if (!(col is WheelCollider)) sb.AppendLine($"  {col.name} bounds.min.y {col.bounds.min.y - DrivingHarness.PadY:F3} above pad");
+        foreach (var w in new[] { c.frontLeft, c.rearLeft })
+        {
+            w.GetWorldPose(out Vector3 p, out _);
+            sb.AppendLine($"  {w.name} wheel centre {p.y - DrivingHarness.PadY:F3} above pad, radius {w.radius:F3}, collider transform {w.transform.position.y - DrivingHarness.PadY:F3}");
+        }
+        Debug.Log(sb.ToString());
     }
 
     [UnityTest, Explicit("Diagnostic")]
