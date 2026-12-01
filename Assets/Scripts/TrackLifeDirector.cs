@@ -307,8 +307,7 @@ public class TrackLifeDirector : MonoBehaviour
             new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(pCol.a, 0.3f), new GradientAlphaKey(0f, 1f) });
         col.color = grad;
 
-        var shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
-        var mat = new Material(shader);
+        var mat = PulseVFXShaders.CreateParticleMaterial(PulseVFXShaders.SoftDotTexture, Color.white, additive: false);
         var r = ambientPS.GetComponent<ParticleSystemRenderer>();
         r.sharedMaterial = mat;
         r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

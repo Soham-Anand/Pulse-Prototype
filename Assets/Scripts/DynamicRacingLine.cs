@@ -62,9 +62,7 @@ public class DynamicRacingLine : MonoBehaviour
         mf = go.AddComponent<MeshFilter>();
         mr = go.AddComponent<MeshRenderer>();
 
-        // Sprites/Default natively renders vertex colors + alpha cleanly in URP
-        var shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
-        var mat = new Material(shader);
+        var mat = PulseVFXShaders.CreateParticleMaterial(Texture2D.whiteTexture, Color.white, additive: false);
         mr.sharedMaterial = mat;
         mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         mr.receiveShadows = false;

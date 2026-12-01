@@ -202,7 +202,7 @@ public class NitroSystem : MonoBehaviour
                 Destroy(chevL.GetComponent<Collider>());
                 chevL.transform.SetParent(padRoot.transform, false);
                 chevL.transform.localPosition = new Vector3(-0.75f, 0.025f, z);
-                chevL.transform.localRotation = Quaternion.Euler(0f, 32f, 0f);
+                chevL.transform.localRotation = Quaternion.Euler(0f, -32f, 0f);
                 chevL.transform.localScale = new Vector3(1.85f, 0.025f, 0.38f);
                 chevL.GetComponent<MeshRenderer>().sharedMaterial = padMat;
 
@@ -210,7 +210,7 @@ public class NitroSystem : MonoBehaviour
                 Destroy(chevR.GetComponent<Collider>());
                 chevR.transform.SetParent(padRoot.transform, false);
                 chevR.transform.localPosition = new Vector3(0.75f, 0.025f, z);
-                chevR.transform.localRotation = Quaternion.Euler(0f, -32f, 0f);
+                chevR.transform.localRotation = Quaternion.Euler(0f, 32f, 0f);
                 chevR.transform.localScale = new Vector3(1.85f, 0.025f, 0.38f);
                 chevR.GetComponent<MeshRenderer>().sharedMaterial = padMat;
             }

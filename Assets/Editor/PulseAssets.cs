@@ -976,9 +976,9 @@ public static class PulseAssets
                     c = Mathf.Repeat(v * 6f, 1f) < 0.5f ? edge : new Color(0.92f, 0.92f, 0.90f);
                 else
                 {
-                    // Forward-pointing cyan PULSE chevrons
+                    // Forward-pointing cyan PULSE chevrons (pointy tip toward higher v = launch lip)
                     float distCenter = Mathf.Abs(u - 0.5f);
-                    float chev = Mathf.Repeat(v * 4f - distCenter * 1.6f, 1f);
+                    float chev = Mathf.Repeat(v * 4f + distCenter * 1.6f, 1f);
                     if (chev > 0.62f && chev < 0.86f)
                         c = cyan;
                 }

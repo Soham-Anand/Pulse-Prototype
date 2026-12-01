@@ -124,7 +124,7 @@ public static class CityTrackBuilder
         var neonCyanMat = PulseAssets.LitMaterial($"{MaterialsFolder}/CityNeonCyan.mat", new Color(0.14f, 0.92f, 1.0f), 0.6f, emission: new Color(0.35f, 2.8f, 3.8f));
         var neonMagentaMat = PulseAssets.LitMaterial($"{MaterialsFolder}/CityNeonMagenta.mat", new Color(1.0f, 0.16f, 0.62f), 0.6f, emission: new Color(3.2f, 0.32f, 1.8f));
         var neonAmberMat = PulseAssets.LitMaterial($"{MaterialsFolder}/CityNeonAmber.mat", new Color(1.0f, 0.74f, 0.18f), 0.6f, emission: new Color(3.0f, 1.9f, 0.35f));
-        var neonWhiteMat = PulseAssets.LitMaterial($"{MaterialsFolder}/CityNeonWhite.mat", new Color(0.94f, 0.97f, 1.0f), 0.6f, emission: new Color(2.6f, 2.8f, 3.2f));
+        var neonWhiteMat = PulseAssets.LitMaterial($"{MaterialsFolder}/CityNeonWhite.mat", new Color(0.94f, 0.97f, 1.0f), 0.6f, emission: new Color(1.75f, 1.90f, 2.15f));
         var beaconRedMat = PulseAssets.LitMaterial($"{MaterialsFolder}/CityBeaconRed.mat", new Color(1.0f, 0.12f, 0.10f), 0.6f, emission: new Color(3.5f, 0.20f, 0.15f));
         var trafficGreenMat = PulseAssets.LitMaterial($"{MaterialsFolder}/CityTrafficGreen.mat", new Color(0.12f, 0.95f, 0.38f), 0.6f, emission: new Color(0.22f, 3.0f, 0.85f));
         var hydrantRedMat = PulseAssets.LitMaterial($"{MaterialsFolder}/CityHydrantRed.mat", new Color(0.76f, 0.10f, 0.10f), 0.55f, null, 0.35f);

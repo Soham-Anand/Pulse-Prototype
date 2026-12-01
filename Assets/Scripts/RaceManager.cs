@@ -35,6 +35,17 @@ public class RaceManager : MonoBehaviour
     [Range(0, 7)] public int aiCount = 5;
 
     private static bool openGarageOnNextLoad = false;
+    private static bool autoStartRaceOnNextLoad = false;
+    private static bool pendingGrandPrixMode = true;
+    private static int selectedTrackIndex = 0;
+
+    static readonly (string sceneName, string displayName)[] SelectableTracks =
+    {
+        ("SampleScene", "GRAND PRIX CIRCUIT"),
+        ("CliffStuntScene", "PULSE RIDGE"),
+        ("PulseCityScene", "PULSE CITY"),
+        ("WorldTourScene", "WORLD TOUR"),
+    };
 
     private int crossings = 0;   // start/finish gate crossings this session
     private bool raceStarted = false;
@@ -101,7 +112,13 @@ public class RaceManager : MonoBehaviour
         }
 
         bool isTestMode = playerCar != null && playerCar.overrideInputs;
-        if (showMainMenuOnStart && !isTestMode && hud != null)
+        if (autoStartRaceOnNextLoad && !isTestMode)
+        {
+            autoStartRaceOnNextLoad = false;
+            spawnAIRivals = pendingGrandPrixMode;
+            BeginSession();
+        }
+        else if (showMainMenuOnStart && !isTestMode && hud != null)
         {
             EnsureMainMenu();
             if (openGarageOnNextLoad || startDirectlyInShowroom)
@@ -185,20 +202,42 @@ public class RaceManager : MonoBehaviour
         if (mainMenu != null || hud == null) return;
         mainMenu = hud.GetComponent<MainMenuUI>();
         if (mainMenu == null) mainMenu = hud.gameObject.AddComponent<MainMenuUI>();
-        string activeTrackName = trackPath != null && !string.IsNullOrEmpty(trackPath.trackName)
-            ? trackPath.trackName : "GRAND PRIX CIRCUIT";
-        mainMenu.Initialize(playerCustomizer, hud.UiFont, hud.PillSprite, hud.CircleSprite, activeTrackName);
+        selectedTrackIndex = Mathf.Clamp(selectedTrackIndex, 0, SelectableTracks.Length - 1);
+        string selectedTrackName = SelectableTracks[selectedTrackIndex].displayName;
+        mainMenu.Initialize(playerCustomizer, hud.UiFont, hud.PillSprite, hud.CircleSprite, selectedTrackName);
         mainMenu.OnTitleContinueClicked = () =>
         {
-            if (hud != null) hud.PlayScreenFade(() => EnterMainMenu());
-            else EnterMainMenu();
+            string activeScene = SceneManager.GetActiveScene().name;
+            if (activeScene != "ShowroomScene" && Application.CanStreamedLevelBeLoaded("ShowroomScene"))
+            {
+                openGarageOnNextLoad = true;
+                if (hud != null) hud.PlayScreenFade(() => SceneManager.LoadScene("ShowroomScene"));
+                else SceneManager.LoadScene("ShowroomScene");
+            }
+            else
+            {
+                if (hud != null) hud.PlayScreenFade(() => EnterMainMenu());
+                else EnterMainMenu();
+            }
         };
-        mainMenu.OnSwitchTrackClicked = SwitchTrackScene;
+        mainMenu.OnSwitchTrackClicked = CycleSelectedTrack;
         mainMenu.OnStartRaceClicked = (grandPrix) =>
         {
             spawnAIRivals = grandPrix;
-            if (hud != null) hud.PlayScreenFade(() => ExitMainMenuAndStart());
-            else ExitMainMenuAndStart();
+            pendingGrandPrixMode = grandPrix;
+            string targetScene = SelectableTracks[selectedTrackIndex].sceneName;
+            string activeScene = SceneManager.GetActiveScene().name;
+            if (activeScene != targetScene && Application.CanStreamedLevelBeLoaded(targetScene))
+            {
+                autoStartRaceOnNextLoad = true;
+                if (hud != null) hud.PlayScreenFade(() => SceneManager.LoadScene(targetScene));
+                else SceneManager.LoadScene(targetScene);
+            }
+            else
+            {
+                if (hud != null) hud.PlayScreenFade(() => ExitMainMenuAndStart());
+                else ExitMainMenuAndStart();
+            }
         };
     }
 
@@ -283,29 +322,24 @@ public class RaceManager : MonoBehaviour
         if (cinematicCam != null) cinematicCam.StartShowroomOrbit();
     }
 
-    void SwitchTrackScene()
+    void CycleSelectedTrack()
     {
-        string[] order = { "SampleScene", "CliffStuntScene", "PulseCityScene", "WorldTourScene" };
-        string current = SceneManager.GetActiveScene().name;
-        int idx = System.Array.IndexOf(order, current);
-        if (idx < 0) idx = 0;
-
-        for (int step = 1; step <= order.Length; step++)
+        for (int step = 1; step <= SelectableTracks.Length; step++)
         {
-            string candidate = order[(idx + step) % order.Length];
-            if (candidate == current) continue;
+            int nextIdx = (selectedTrackIndex + step) % SelectableTracks.Length;
+            string candidate = SelectableTracks[nextIdx].sceneName;
             if (Application.CanStreamedLevelBeLoaded(candidate))
             {
-                openGarageOnNextLoad = true;
-                string targetScene = candidate;
-                if (hud != null) hud.PlayScreenFade(() => SceneManager.LoadScene(targetScene));
-                else SceneManager.LoadScene(targetScene);
+                selectedTrackIndex = nextIdx;
+                if (mainMenu != null)
+                    mainMenu.SetTrackButtonMessage($"MAP:  {SelectableTracks[selectedTrackIndex].displayName}  ▸");
                 return;
             }
         }
 
+        selectedTrackIndex = (selectedTrackIndex + 1) % SelectableTracks.Length;
         if (mainMenu != null)
-            mainMenu.SetTrackButtonMessage("BUILD TRACKS IN Pulse MENU");
+            mainMenu.SetTrackButtonMessage($"MAP:  {SelectableTracks[selectedTrackIndex].displayName}  ▸");
     }
 
     void ExitMainMenuAndStart()
@@ -632,7 +666,17 @@ public class RaceManager : MonoBehaviour
             if (Keyboard.current.escapeKey.wasPressedThisFrame && !countdownActive && showMainMenuOnStart
                 && playerCar != null && !playerCar.overrideInputs)
             {
-                EnterMainMenu();
+                string activeScene = SceneManager.GetActiveScene().name;
+                if (activeScene != "ShowroomScene" && Application.CanStreamedLevelBeLoaded("ShowroomScene"))
+                {
+                    openGarageOnNextLoad = true;
+                    if (hud != null) hud.PlayScreenFade(() => SceneManager.LoadScene("ShowroomScene"));
+                    else SceneManager.LoadScene("ShowroomScene");
+                }
+                else
+                {
+                    EnterMainMenu();
+                }
                 return;
             }
             if (playerCar != null && Keyboard.current.rKey.wasPressedThisFrame)

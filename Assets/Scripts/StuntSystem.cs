@@ -97,9 +97,7 @@ public class StuntSystem : MonoBehaviour
             new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
         col.color = grad;
 
-        var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-        var mat = new Material(shader);
-        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(0.35f, 2.6f, 3.6f, 1f));
+        var mat = PulseVFXShaders.CreateParticleMaterial(PulseVFXShaders.SoftDotTexture, new Color(0.35f, 2.6f, 3.6f, 1f), additive: true);
         var r = pulseSparks.GetComponent<ParticleSystemRenderer>();
         r.sharedMaterial = mat;
         r.renderMode = ParticleSystemRenderMode.Stretch;

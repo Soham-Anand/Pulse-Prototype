@@ -54,8 +54,8 @@ public class MainMenuUI : MonoBehaviour
     {
         customizer = carCustomizer;
         currentTrackName = string.IsNullOrEmpty(trackName) ? "GRAND PRIX CIRCUIT" : trackName;
-        uiFont = font;
-        displayFont = Font.CreateDynamicFontFromOSFont(new[] { "DIN Condensed", "Avenir Next Condensed", "Futura", "Helvetica Neue", "Arial" }, 48);
+        uiFont = font != null ? font : PulseFonts.GetUiFont();
+        displayFont = PulseFonts.GetDisplayFont();
         if (displayFont == null) displayFont = uiFont;
         pillSprite = roundedPill;
         circleSprite = circle;
@@ -205,7 +205,7 @@ public class MainMenuUI : MonoBehaviour
         // 1. BODY PAINT SWATCHES
         MakeText("PaintHdr", panel, new Vector2(24f, -78f), new Vector2(120f, 20f),
             "BODY PAINT", 11, FontStyle.Bold, TextDim, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
-        paintNameText = MakeText("PaintVal", panel, new Vector2(140f, -78f), new Vector2(192f, 20f),
+        paintNameText = MakeText("PaintVal", panel, new Vector2(140f, -78f), new Vector2(176f, 20f),
             "", 11, FontStyle.Bold, TextBright, TextAnchor.MiddleRight, new Vector2(0f, 1f));
 
         paintRings.Clear();
@@ -218,7 +218,7 @@ public class MainMenuUI : MonoBehaviour
         // 2. WHEEL RIMS SWATCHES
         MakeText("RimHdr", panel, new Vector2(24f, -216f), new Vector2(120f, 20f),
             "WHEEL RIMS", 11, FontStyle.Bold, TextDim, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
-        rimNameText = MakeText("RimVal", panel, new Vector2(140f, -216f), new Vector2(192f, 20f),
+        rimNameText = MakeText("RimVal", panel, new Vector2(140f, -216f), new Vector2(176f, 20f),
             "", 11, FontStyle.Bold, TextBright, TextAnchor.MiddleRight, new Vector2(0f, 1f));
 
         rimRings.Clear();
@@ -231,7 +231,7 @@ public class MainMenuUI : MonoBehaviour
         // 3. BRAKE CALIPERS SWATCHES
         MakeText("CalHdr", panel, new Vector2(24f, -306f), new Vector2(120f, 20f),
             "BRAKE CALIPERS", 11, FontStyle.Bold, TextDim, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
-        caliperNameText = MakeText("CalVal", panel, new Vector2(140f, -306f), new Vector2(192f, 20f),
+        caliperNameText = MakeText("CalVal", panel, new Vector2(140f, -306f), new Vector2(176f, 20f),
             "", 11, FontStyle.Bold, TextBright, TextAnchor.MiddleRight, new Vector2(0f, 1f));
 
         caliperRings.Clear();
@@ -241,10 +241,10 @@ public class MainMenuUI : MonoBehaviour
             RefreshSelectionRings();
         });
 
-        // 4. TRACK SELECTOR BUTTON (GP CIRCUIT <-> PULSE RIDGE CLIFFS)
+        // 4. MAP SELECTOR BUTTON (selects which map launches on PLAY without leaving the Showroom)
         var trackBtn = MakeButton("TrackButton", panel, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
             new Vector2(0.5f, 0f), new Vector2(0f, 140f), new Vector2(308f, 40f), SurfaceBtn,
-            $"TRACK:  {currentTrackName}  ▸", 13, new Color(0.28f, 0.92f, 1.0f, 1f), out trackBtnText);
+            $"MAP:  {currentTrackName}  ▸", 13, new Color(0.28f, 0.92f, 1.0f, 1f), out trackBtnText);
         trackBtn.onClick.AddListener(() => OnSwitchTrackClicked?.Invoke());
 
         // 5. RACE MODE TOGGLE BUTTON
@@ -257,10 +257,10 @@ public class MainMenuUI : MonoBehaviour
             modeBtnText.text = grandPrixMode ? "MODE:  GRAND PRIX (6 CARS)" : "MODE:  SOLO TIME TRIAL";
         });
 
-        // 6. PRIMARY CTA: START RACE
+        // 6. PRIMARY CTA: PLAY
         var startBtn = MakeButton("StartRaceButton", panel, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
             new Vector2(0.5f, 0f), new Vector2(0f, 24f), new Vector2(308f, 54f), PulseRed,
-            "START RACE", 20, TextBright, out _);
+            "PLAY", 22, TextBright, out _);
         startBtnRect = startBtn.GetComponent<RectTransform>();
         var colors = startBtn.colors;
         colors.normalColor = PulseRed;
@@ -276,7 +276,7 @@ public class MainMenuUI : MonoBehaviour
         List<Image> ringList, Action<int> onPick)
     {
         float startX = 24f;
-        float usableW = 308f;
+        float usableW = 292f;
         float stepX = usableW / cols;
         float stepY = 48f;
 
@@ -395,12 +395,14 @@ public class MainMenuUI : MonoBehaviour
         rt.anchorMin = anchor; rt.anchorMax = anchor;
         rt.pivot = anchor; rt.anchoredPosition = pos; rt.sizeDelta = size;
         var t = go.GetComponent<Text>();
-        t.font = (fontSize >= 18 && displayFont != null) ? displayFont : uiFont;
+        bool useDisplay = fontSize >= 18 && displayFont != null;
+        t.font = useDisplay ? displayFont : uiFont;
         t.text = content;
-        t.fontSize = fontSize;
+        t.fontSize = PulseFonts.GetAdjustedSize(fontSize, useDisplay);
         t.fontStyle = style;
         t.color = col;
         t.alignment = align;
+        t.alignByGeometry = true;
         t.horizontalOverflow = HorizontalWrapMode.Overflow;
         t.verticalOverflow = VerticalWrapMode.Overflow;
         t.raycastTarget = false;

@@ -119,9 +119,7 @@ public class KnockdownSystem : MonoBehaviour
             new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f) });
         col.color = grad;
 
-        var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
-        var mat = new Material(shader);
-        if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(3.2f, 1.8f, 0.4f, 1f));
+        var mat = PulseVFXShaders.CreateParticleMaterial(PulseVFXShaders.SoftDotTexture, new Color(3.2f, 1.8f, 0.4f, 1f), additive: true);
         var r = sparkPS.GetComponent<ParticleSystemRenderer>();
         r.sharedMaterial = mat;
         r.renderMode = ParticleSystemRenderMode.Stretch;

@@ -145,10 +145,7 @@ public class VehicleVFX : MonoBehaviour
 
     void SetupExhaustFlames()
     {
-        var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color");
-        flameMat = new Material(shader);
-        flameMat.SetColor("_BaseColor", new Color(1.0f, 0.55f, 0.15f, 1f));
-        if (flameMat.HasProperty("_Color")) flameMat.color = new Color(1.0f, 0.55f, 0.15f, 1f);
+        flameMat = PulseVFXShaders.CreateUnlitMaterial(new Color(1.0f, 0.55f, 0.15f, 1f));
 
         flameL = CreateFlameCone("ExhaustFlameL", new Vector3(-0.11f, 0.34f, -2.26f));
         flameR = CreateFlameCone("ExhaustFlameR", new Vector3( 0.11f, 0.34f, -2.26f));
@@ -182,12 +179,8 @@ public class VehicleVFX : MonoBehaviour
 
     void SetupSkidmarkMesh()
     {
-        // Sprites/Default natively blends vertex color alpha + tread texture cleanly in URP
-        var shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
-        skidMat = new Material(shader);
         var treadTex = CreateSkidTreadTexture();
-        skidMat.mainTexture = treadTex;
-        if (skidMat.HasProperty("_BaseMap")) skidMat.SetTexture("_BaseMap", treadTex);
+        skidMat = PulseVFXShaders.CreateParticleMaterial(treadTex, Color.white, additive: false);
 
         skidMeshObj = new GameObject("Pulse_WorldSkidmarks");
         skidMeshObj.transform.position = Vector3.zero;
@@ -232,19 +225,8 @@ public class VehicleVFX : MonoBehaviour
 
     void SetupParticles()
     {
-        // Sprites/Default guarantees clean SrcAlpha OneMinusSrcAlpha transparency + ParticleSystem vertex color alpha in URP (never renders opaque squares!)
-        var shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Particles/Unlit");
-        particleMat = new Material(shader);
         var cloudTex = CreateCloudSmokeTex();
-        particleMat.mainTexture = cloudTex;
-        if (particleMat.HasProperty("_BaseMap")) particleMat.SetTexture("_BaseMap", cloudTex);
-        if (particleMat.HasProperty("_Surface")) particleMat.SetFloat("_Surface", 1f);
-        if (particleMat.HasProperty("_SrcBlend")) particleMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-        if (particleMat.HasProperty("_DstBlend")) particleMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-        if (particleMat.HasProperty("_ZWrite")) particleMat.SetFloat("_ZWrite", 0f);
-        particleMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-        particleMat.SetOverrideTag("RenderType", "Transparent");
-        particleMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+        particleMat = PulseVFXShaders.CreateParticleMaterial(cloudTex, Color.white, additive: false);
 
         // Thick, billowing, turbulent hot-rubber tyre smoke + heavy kicking gravel dust
         smokePS = CreateParticleSystem("TyreSmoke", new Color(0.92f, 0.93f, 0.95f, 0.42f), 0.55f, 3.40f, 2.25f, 2.4f, buoyancy: -0.06f, dragLimit: 2.6f, maxCount: 600);

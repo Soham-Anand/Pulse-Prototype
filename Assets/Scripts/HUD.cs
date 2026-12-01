@@ -47,22 +47,27 @@ public class HUD : MonoBehaviour
     private float letterboxTarget = 0f;
     private float letterboxCurrent = 0f;
 
-    // Torche Torso Circular Tachometer & Telemetry Cluster (bottom-right)
+    // Torche Torso Twin-Dial Motorsport Instrument Cluster (bottom-center)
     private Text hudSpeedText;
     private Text hudRpmText;
     private Text hudGearText;
     private Image hudGearBg;
     private Image tachArcFill;
     private RectTransform tachNeedlePivot;
+    private RectTransform speedNeedlePivot;
+    private Text hudOdometerText;
+    private float odometerKm = 0f;
     private Image[] shiftLeds;
     private Image throttleFill;
     private Image brakeFill;
     private Image absPill, tcsPill, escPill;
     private Text absTxt, tcsTxt, escTxt;
     private float smoothDisplayRpm = 900f;
+    private float smoothDisplayKmh = 0f;
 
-    // Timing tower (top-left)
+    // Timing & position header (top-left + top-center)
     private Text hudPosBadgeText;
+    private Text hudPosTotalText;
     private Text hudLapBadgeText;
     private Text hudCurrentLapText;
     private Text hudBestLapText;
@@ -116,8 +121,8 @@ public class HUD : MonoBehaviour
     private RectTransform minimapCarDot;
     private readonly List<Image> minimapAiDots = new List<Image>();
     private Vector2 mapMin, mapMax;
-    private float mapSize = 126f;
-    private float mapPad = 12f;
+    private float mapSize = 154f;
+    private float mapPad = 14f;
 
     // Pulse post-race celebration (flash + slam banner + sliding results card)
     private Image finishFlashImg;
@@ -162,11 +167,9 @@ public class HUD : MonoBehaviour
     void Awake()
     {
         if (car == null) car = Object.FindAnyObjectByType<CarController>();
-        // Pro motorsport typography: condensed bold display font + clean geometric UI font
-        displayFont = Font.CreateDynamicFontFromOSFont(new[] { "DIN Condensed", "Avenir Next Condensed", "Futura", "Helvetica Neue", "Arial" }, 42);
-        uiFont = Font.CreateDynamicFontFromOSFont(new[] { "Avenir Next", "Helvetica Neue", "Arial" }, 22);
-        if (uiFont == null) uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        if (displayFont == null) displayFont = uiFont;
+        // Cross-platform safe motorsport typography (guaranteed embedded fallback on Windows/CrossOver)
+        displayFont = PulseFonts.GetDisplayFont();
+        uiFont = PulseFonts.GetUiFont();
         pillSprite = CreateRoundedRectSprite(64, 64, 14);
         circleSprite = CreateCircleSprite(64);
         BuildModernHud();
@@ -244,36 +247,47 @@ public class HUD : MonoBehaviour
             new Vector2(0.5f, 0f), Vector2.zero, new Vector2(0f, 0f), new Color(0.02f, 0.02f, 0.03f, 0.96f), null).rectTransform;
     }
 
-    // ================= 1. TOP-LEFT MINIMAL TIMING STRIP =================
+    // ================= 1. TOP-LEFT POSITION/LAP & TOP-CENTER LAP TIMER =================
     void BuildTimingTower(RectTransform parent)
     {
-        var card = MakeCard("TimingTower", parent, new Vector2(0f, 1f), new Vector2(0f, 1f),
-            new Vector2(0f, 1f), new Vector2(24f, -22f), new Vector2(220f, 86f), BgDark);
+        // Clean floating top-left header: bold boxed position + POSITION / 6 + LAP 1/3
+        var posBox = MakeImage("PosBox", parent, new Vector2(0f, 1f), new Vector2(0f, 1f),
+            new Vector2(0f, 1f), new Vector2(26f, -22f), new Vector2(52f, 52f), new Color(0.06f, 0.08f, 0.11f, 0.80f), pillSprite);
+        posBox.type = Image.Type.Sliced;
+        hudPosBadgeText = MakeText("PosBadge", posBox.rectTransform, Vector2.zero, new Vector2(52f, 52f),
+            "1", 32, FontStyle.Bold, TextBright, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
 
-        var stripe = MakeImage("Accent", card, new Vector2(0f, 0f), new Vector2(0f, 1f),
-            new Vector2(0f, 0.5f), Vector2.zero, new Vector2(4f, -14f), PulseRed, null);
-        stripe.rectTransform.offsetMin = new Vector2(0f, 7f);
-        stripe.rectTransform.offsetMax = new Vector2(4f, -7f);
+        var posLbl = MakeText("PosLabel", parent, new Vector2(88f, -24f), new Vector2(90f, 16f),
+            "POSITION", 11, FontStyle.Bold, new Color(0.92f, 0.94f, 0.98f, 0.88f), TextAnchor.MiddleLeft, new Vector2(0f, 1f));
+        AddCrispShadow(posLbl.gameObject);
+        hudPosTotalText = MakeText("PosTotal", parent, new Vector2(88f, -44f), new Vector2(80f, 28f),
+            "/ 6", 22, FontStyle.Bold, TextBright, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
 
-        hudPosBadgeText = MakeText("PosBadge", card, new Vector2(14f, -8f), new Vector2(80f, 22f),
-            "P1 / 1", 16, FontStyle.Bold, TextBright, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
+        var lapLbl = MakeText("LapLabel", parent, new Vector2(174f, -24f), new Vector2(70f, 16f),
+            "LAP", 11, FontStyle.Bold, new Color(0.92f, 0.94f, 0.98f, 0.88f), TextAnchor.MiddleLeft, new Vector2(0f, 1f));
+        AddCrispShadow(lapLbl.gameObject);
+        hudLapBadgeText = MakeText("LapBadge", parent, new Vector2(174f, -44f), new Vector2(90f, 28f),
+            "1/3", 22, FontStyle.Bold, TextBright, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
 
-        hudLapBadgeText = MakeText("LapBadge", card, new Vector2(96f, -8f), new Vector2(110f, 22f),
-            "LAP 1 / 3", 14, FontStyle.Bold, PulseAmber, TextAnchor.MiddleRight, new Vector2(0f, 1f));
+        // Top-center sleek translucent lap timer pill + live delta & best lap
+        var timerPill = MakeImage("LapTimerPill", parent, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+            new Vector2(0.5f, 1f), new Vector2(0f, -22f), new Vector2(194f, 34f), new Color(0.06f, 0.08f, 0.11f, 0.68f), pillSprite);
+        timerPill.type = Image.Type.Sliced;
+        hudCurrentLapText = MakeText("CurrVal", timerPill.rectTransform, Vector2.zero, new Vector2(186f, 30f),
+            "0:00.000", 22, FontStyle.Bold, TextBright, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
 
-        hudCurrentLapText = MakeText("CurrVal", card, new Vector2(14f, -32f), new Vector2(192f, 28f),
-            "0:00.000", 24, FontStyle.Bold, TextBright, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
+        hudBestLapText = MakeText("BestVal", parent, new Vector2(0f, -60f), new Vector2(160f, 18f),
+            "--:--.---", 12, FontStyle.Bold, new Color(0.86f, 0.88f, 0.95f, 0.86f), TextAnchor.MiddleCenter, new Vector2(0.5f, 1f));
+        AddCrispShadow(hudBestLapText.gameObject);
 
-        hudBestLapText = MakeText("BestVal", card, new Vector2(14f, -60f), new Vector2(192f, 20f),
-            "--:--.---", 13, FontStyle.Bold, PulsePurple, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
+        hudLastLapToast = MakeText("LapToast", parent, new Vector2(0f, -82f), new Vector2(240f, 22f),
+            "", 13, FontStyle.Bold, PulseGreen, TextAnchor.MiddleCenter, new Vector2(0.5f, 1f));
+        AddCrispShadow(hudLastLapToast.gameObject);
 
-        hudLastLapToast = MakeText("LapToast", card, new Vector2(10f, -94f), new Vector2(220f, 22f),
-            "", 13, FontStyle.Bold, PulseGreen, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
-
-        deltaPillBg = MakeImage("DeltaPill", card, new Vector2(1f, 1f), new Vector2(1f, 1f),
-            new Vector2(0f, 1f), new Vector2(8f, -32f), new Vector2(84f, 26f), BgDark, pillSprite);
+        deltaPillBg = MakeImage("DeltaPill", timerPill.rectTransform, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
+            new Vector2(0f, 0.5f), new Vector2(8f, 0f), new Vector2(78f, 26f), new Color(0.06f, 0.08f, 0.11f, 0.74f), pillSprite);
         deltaPillBg.type = Image.Type.Sliced;
-        deltaPillTxt = MakeText("DeltaTxt", deltaPillBg.rectTransform, Vector2.zero, new Vector2(78f, 24f),
+        deltaPillTxt = MakeText("DeltaTxt", deltaPillBg.rectTransform, Vector2.zero, new Vector2(72f, 22f),
             "", 13, FontStyle.Bold, PulseGreen, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
         deltaPillBg.gameObject.SetActive(false);
     }
@@ -304,27 +318,139 @@ public class HUD : MonoBehaviour
         leaderboardCard.SetActive(false);
     }
 
-    // ================= 3. MINIMAL TORCHE TORSO TACHOMETER DIAL =================
+    // ================= 3. MOTORSPORT TWIN-DIAL INSTRUMENT CLUSTER (BOTTOM-CENTER) =================
     void BuildTelemetryPod(RectTransform parent)
     {
-        // Compact circular dial container (bottom-right, airy & uncluttered)
-        var dialRoot = MakeRect("TelemetryCluster", parent, new Vector2(1f, 0f), new Vector2(1f, 0f),
-            new Vector2(-232f, 22f), new Vector2(-24f, 230f));
-        dialRoot.pivot = new Vector2(0.5f, 0.5f);
+        // Bottom-center twin-dial motorsport instrument cluster
+        var clusterRoot = MakeRect("TelemetryCluster", parent, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+            new Vector2(-315f, 12f), new Vector2(315f, 228f));
+        clusterRoot.pivot = new Vector2(0.5f, 0f);
 
-        var dialBgSprite = CreateTachDialSprite(256);
-        var rpmArcSprite = CreateRingSprite(256, 0.77f, 0.90f);
-        var nitroArcSprite = CreateRingSprite(256, 0.93f, 0.99f);
+        var speedoBgSprite = CreateSpeedoDialSprite(320);
+        var tachBgSprite = CreateTachDialSprite(320);
+        var rpmArcSprite = CreateRingSprite(256, 0.80f, 0.90f);
+        var miniArcSprite = CreateRingSprite(128, 0.72f, 0.94f);
 
-        // 1. Smoked-glass circular dial face
-        var dialBg = MakeImage("TachDialBg", dialRoot, Vector2.zero, Vector2.one,
-            new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, new Color(1f, 1f, 1f, 0.84f), dialBgSprite);
-        dialBg.rectTransform.offsetMin = Vector2.zero;
-        dialBg.rectTransform.offsetMax = Vector2.zero;
+        // ---- A. TOP-CENTER DIGITAL BRIDGE (32-SEGMENT CURVED SHIFT BAR + SPEED + BOXED GEAR) ----
+        var bridge = MakeImage("DigitalBridge", clusterRoot, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 168f), new Vector2(220f, 70f), new Color(0.05f, 0.06f, 0.09f, 0.74f), pillSprite);
+        bridge.type = Image.Type.Sliced;
 
-        // 2. Glowing 270-degree Radial RPM Sweep Arc
-        tachArcFill = MakeImage("TachRpmArc", dialRoot, Vector2.zero, Vector2.one,
-            new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, TextBright, rpmArcSprite);
+        // 32-segment curved RPM shift LED bar across the top edge of the bridge
+        shiftLeds = new Image[32];
+        for (int i = 0; i < 32; i++)
+        {
+            float t = (i / 31f) * 2f - 1f;
+            float lx = t * 96f;
+            float ly = 33f + (1f - t * t) * 5.5f;
+            float tilt = -t * 4.5f;
+            var seg = MakeImage($"ShiftLed_{i}", bridge.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(0.5f, 0.5f), new Vector2(lx, ly), new Vector2(4.4f, 10f), new Color(0.24f, 0.26f, 0.30f, 0.65f), null);
+            seg.rectTransform.localEulerAngles = new Vector3(0f, 0f, tilt);
+            shiftLeds[i] = seg;
+        }
+
+        // Digital speed on left half of bridge
+        hudSpeedText = MakeText("SpeedVal", bridge.rectTransform, new Vector2(-40f, 4f), new Vector2(106f, 44f),
+            "0", 40, FontStyle.Bold, TextBright, TextAnchor.MiddleRight, new Vector2(0.5f, 0.5f));
+        MakeText("SpeedUnit", bridge.rectTransform, new Vector2(-19f, -21f), new Vector2(64f, 14f),
+            "km/h", 11, FontStyle.Bold, TextDim, TextAnchor.MiddleRight, new Vector2(0.5f, 0.5f));
+
+        // Crisp vertical divider between speed and gear
+        MakeImage("BridgeDivider", bridge.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), new Vector2(20f, -2f), new Vector2(1.5f, 40f), new Color(1f, 1f, 1f, 0.22f), null);
+
+        // Boxed gear indicator + AT badge on right half of bridge
+        hudGearBg = MakeImage("GearBox", bridge.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), new Vector2(48f, -1f), new Vector2(42f, 44f), new Color(0.11f, 0.13f, 0.17f, 0.88f), pillSprite);
+        hudGearBg.type = Image.Type.Sliced;
+        hudGearText = MakeText("GearVal", hudGearBg.rectTransform, Vector2.zero, new Vector2(42f, 44f),
+            "1", 34, FontStyle.Bold, TextBright, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
+        MakeText("TransTag", bridge.rectTransform, new Vector2(82f, -14f), new Vector2(28f, 16f),
+            "AT", 11, FontStyle.Bold, TextDim, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
+
+        // ---- B. LEFT ANALOG SPEEDOMETER DIAL (0-360 KM/H + INNER N2O ARC + ODOMETER) ----
+        var speedoRoot = MakeRect("SpeedoDial", clusterRoot, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+            new Vector2(-276f, 6f), new Vector2(-94f, 188f));
+        speedoRoot.pivot = new Vector2(0.5f, 0.5f);
+
+        var speedoBg = MakeImage("SpeedoBg", speedoRoot, Vector2.zero, Vector2.one,
+            new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, Color.white, speedoBgSprite);
+        speedoBg.rectTransform.offsetMin = Vector2.zero;
+        speedoBg.rectTransform.offsetMax = Vector2.zero;
+
+        // Numeric speed labels 0..360 around the inner perimeter
+        for (int i = 0; i <= 9; i++)
+        {
+            float deg = -135f + (i / 9f) * 270f;
+            float rad = deg * Mathf.Deg2Rad;
+            float labelR = 63f;
+            var lbl = MakeText($"SpdLbl_{i}", speedoRoot, new Vector2(Mathf.Sin(rad) * labelR, Mathf.Cos(rad) * labelR),
+                new Vector2(30f, 16f), (i * 40).ToString(), 10, FontStyle.Bold, new Color(0.92f, 0.94f, 0.98f, 0.92f),
+                TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
+            AddCrispShadow(lbl.gameObject);
+        }
+        MakeText("SpdSubUnit", speedoRoot, new Vector2(0f, 36f), new Vector2(56f, 14f),
+            "km/h", 10, FontStyle.Bold, TextDim, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
+
+        // Inner Nitrous mini-gauge semi-circle arc (E - N2O - F)
+        var n2oTrack = MakeImage("N2OArcBg", speedoRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -20f), new Vector2(68f, 68f), new Color(0.28f, 0.32f, 0.38f, 0.55f), miniArcSprite);
+        n2oTrack.type = Image.Type.Filled;
+        n2oTrack.fillMethod = Image.FillMethod.Radial360;
+        n2oTrack.fillOrigin = (int)Image.Origin360.Left;
+        n2oTrack.fillClockwise = true;
+        n2oTrack.fillAmount = 0.5f;
+
+        nitroFill = MakeImage("N2OArcFill", speedoRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -20f), new Vector2(68f, 68f), PulseCyan, miniArcSprite);
+        nitroFill.type = Image.Type.Filled;
+        nitroFill.fillMethod = Image.FillMethod.Radial360;
+        nitroFill.fillOrigin = (int)Image.Origin360.Left;
+        nitroFill.fillClockwise = true;
+        nitroFill.fillAmount = 0.25f;
+
+        MakeText("N2O_E", speedoRoot, new Vector2(-38f, -24f), new Vector2(14f, 14f),
+            "E", 9, FontStyle.Bold, TextDim, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
+        MakeText("N2O_F", speedoRoot, new Vector2(38f, -24f), new Vector2(14f, 14f),
+            "F", 9, FontStyle.Bold, TextBright, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
+        MakeText("N2O_Lbl", speedoRoot, new Vector2(0f, -24f), new Vector2(36f, 14f),
+            "N2O", 9, FontStyle.Bold, PulseCyan, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
+
+        // Live digital odometer inset strip (000000.0)
+        var odoBg = MakeImage("OdoBg", speedoRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -54f), new Vector2(78f, 18f), new Color(0.03f, 0.04f, 0.06f, 0.88f), pillSprite);
+        odoBg.type = Image.Type.Sliced;
+        hudOdometerText = MakeText("OdoVal", odoBg.rectTransform, Vector2.zero, new Vector2(74f, 16f),
+            "000000.0", 10, FontStyle.Bold, new Color(0.86f, 0.90f, 0.96f, 0.92f), TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
+
+        // Sweeping white analog speedometer needle
+        var spdPivotGo = new GameObject("SpeedNeedlePivot", typeof(RectTransform));
+        spdPivotGo.transform.SetParent(speedoRoot, false);
+        speedNeedlePivot = spdPivotGo.GetComponent<RectTransform>();
+        speedNeedlePivot.anchorMin = new Vector2(0.5f, 0.5f);
+        speedNeedlePivot.anchorMax = new Vector2(0.5f, 0.5f);
+        speedNeedlePivot.pivot = new Vector2(0.5f, 0.5f);
+        speedNeedlePivot.anchoredPosition = Vector2.zero;
+        speedNeedlePivot.sizeDelta = new Vector2(8f, 8f);
+        MakeImage("SpdNeedleBlade", speedNeedlePivot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0f), new Vector2(0f, 4f), new Vector2(2.6f, 70f), TextBright, null);
+        MakeImage("SpdHubCap", speedoRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(14f, 14f), new Color(0.14f, 0.16f, 0.20f, 1f), circleSprite);
+
+        // ---- C. RIGHT ANALOG TACHOMETER DIAL (0-9 x1000 RPM + CRIMSON REDLINE RING) ----
+        var tachRoot = MakeRect("TachDial", clusterRoot, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+            new Vector2(94f, 6f), new Vector2(276f, 188f));
+        tachRoot.pivot = new Vector2(0.5f, 0.5f);
+
+        var tachBg = MakeImage("TachDialBg", tachRoot, Vector2.zero, Vector2.one,
+            new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, Color.white, tachBgSprite);
+        tachBg.rectTransform.offsetMin = Vector2.zero;
+        tachBg.rectTransform.offsetMax = Vector2.zero;
+
+        // Subtle inner radial RPM sweep arc
+        tachArcFill = MakeImage("TachRpmArc", tachRoot, Vector2.zero, Vector2.one,
+            new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, new Color(1f, 1f, 1f, 0.22f), rpmArcSprite);
         tachArcFill.rectTransform.offsetMin = Vector2.zero;
         tachArcFill.rectTransform.offsetMax = Vector2.zero;
         tachArcFill.rectTransform.localEulerAngles = new Vector3(0f, 0f, -45f);
@@ -334,57 +460,44 @@ public class HUD : MonoBehaviour
         tachArcFill.fillClockwise = true;
         tachArcFill.fillAmount = 0.08f;
 
-        // 3. Outer Curved Electric-Cyan Nitrous Arc
-        var n2oTrack = MakeImage("N2OArcBg", dialRoot, Vector2.zero, Vector2.one,
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(10f, 10f), new Color(0.16f, 0.22f, 0.28f, 0.36f), nitroArcSprite);
-        n2oTrack.rectTransform.localEulerAngles = new Vector3(0f, 0f, -45f);
-        n2oTrack.type = Image.Type.Filled;
-        n2oTrack.fillMethod = Image.FillMethod.Radial360;
-        n2oTrack.fillOrigin = (int)Image.Origin360.Bottom;
-        n2oTrack.fillClockwise = true;
-        n2oTrack.fillAmount = 0.75f;
+        // Numeric RPM labels 0..9 around the inner perimeter
+        for (int i = 0; i <= 9; i++)
+        {
+            float deg = -135f + (i / 9f) * 270f;
+            float rad = deg * Mathf.Deg2Rad;
+            float labelR = 64f;
+            Color numCol = i >= 8 ? new Color(1f, 0.24f, 0.22f, 1f) : new Color(0.94f, 0.96f, 1f, 0.94f);
+            var lbl = MakeText($"RpmLbl_{i}", tachRoot, new Vector2(Mathf.Sin(rad) * labelR, Mathf.Cos(rad) * labelR),
+                new Vector2(20f, 18f), i.ToString(), 12, FontStyle.Bold, numCol, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
+            AddCrispShadow(lbl.gameObject);
+        }
+        MakeText("RpmSubUnit", tachRoot, new Vector2(0f, 36f), new Vector2(78f, 14f),
+            "x1000 rpm", 10, FontStyle.Bold, TextDim, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
 
-        nitroFill = MakeImage("N2OArcFill", dialRoot, Vector2.zero, Vector2.one,
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(10f, 10f), PulseCyan, nitroArcSprite);
-        nitroFill.rectTransform.localEulerAngles = new Vector3(0f, 0f, -45f);
-        nitroFill.type = Image.Type.Filled;
-        nitroFill.fillMethod = Image.FillMethod.Radial360;
-        nitroFill.fillOrigin = (int)Image.Origin360.Bottom;
-        nitroFill.fillClockwise = true;
-        nitroFill.fillAmount = 0.375f;
-
-        // 4. Sweeping Tachometer Needle
+        // Sweeping crimson-red analog tachometer needle
         var needlePivotGo = new GameObject("TachNeedlePivot", typeof(RectTransform));
-        needlePivotGo.transform.SetParent(dialRoot, false);
+        needlePivotGo.transform.SetParent(tachRoot, false);
         tachNeedlePivot = needlePivotGo.GetComponent<RectTransform>();
         tachNeedlePivot.anchorMin = new Vector2(0.5f, 0.5f);
         tachNeedlePivot.anchorMax = new Vector2(0.5f, 0.5f);
         tachNeedlePivot.pivot = new Vector2(0.5f, 0.5f);
         tachNeedlePivot.anchoredPosition = Vector2.zero;
-        tachNeedlePivot.sizeDelta = new Vector2(10f, 10f);
+        tachNeedlePivot.sizeDelta = new Vector2(8f, 8f);
         MakeImage("NeedleBlade", tachNeedlePivot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0f), new Vector2(0f, 44f), new Vector2(3f, 46f), PulseRed, null);
-        MakeImage("NeedleTip", tachNeedlePivot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0f), new Vector2(0f, 78f), new Vector2(4f, 14f), TextBright, null);
+            new Vector2(0.5f, 0f), new Vector2(0f, 4f), new Vector2(3.0f, 74f), new Color(0.96f, 0.14f, 0.14f, 1f), null);
+        MakeImage("TachHubCap", tachRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(14f, 14f), new Color(0.14f, 0.16f, 0.20f, 1f), circleSprite);
 
-        // 5. Clean Digital Speedometer & Gear Readout
-        hudSpeedText = MakeText("SpeedVal", dialRoot, new Vector2(0f, 12f), new Vector2(124f, 58f),
-            "0", 56, FontStyle.Bold, TextBright, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
-        MakeText("SpeedUnit", dialRoot, new Vector2(0f, -18f), new Vector2(72f, 16f),
-            "KM/H", 11, FontStyle.Bold, TextDim, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
+        // ---- D. FLANKING VERTICAL BRAKE (LEFT) & THROTTLE (RIGHT) PEDAL BARS ----
+        brakeFill = BuildVerticalPedalBar(clusterRoot, "BRK", -78f, 46f, new Color(0.95f, 0.16f, 0.16f, 0.96f));
+        throttleFill = BuildVerticalPedalBar(clusterRoot, "THR", 78f, 46f, new Color(0.96f, 0.97f, 1.00f, 0.96f));
 
-        hudGearBg = MakeImage("GearRing", dialRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -56f), new Vector2(44f, 44f), BgCard, circleSprite);
-        hudGearText = MakeText("GearVal", hudGearBg.rectTransform, new Vector2(0f, 1f), new Vector2(44f, 40f),
-            "1", 28, FontStyle.Bold, PulseAmber, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
+        // ---- E. COMPACT ABS / TCS / ESC ASSIST PILLS AT BOTTOM-CENTER ----
+        (absPill, absTxt) = BuildClusterAssistPill(clusterRoot, "ABS", -36f, 18f);
+        (tcsPill, tcsTxt) = BuildClusterAssistPill(clusterRoot, "TCS", 0f, 18f);
+        (escPill, escTxt) = BuildClusterAssistPill(clusterRoot, "ESC", 36f, 18f);
 
         hudRpmText = null;
-        throttleFill = null;
-        brakeFill = null;
-        absPill = tcsPill = escPill = null;
-        absTxt = tcsTxt = escTxt = null;
-
-        shiftLeds = null;
 
         // Screen-edge electric cyan Nitrous speed-glow bars + peripheral radial SOS speed lines
         speedLinesImg = MakeImage("RadialSpeedLines", parent, Vector2.zero, Vector2.one,
@@ -400,13 +513,54 @@ public class HUD : MonoBehaviour
 
         // Kinetic arcade action callout banner (NITRO PICKUP / BOOST PAD / KNOCKDOWN / NEAR MISS)
         actionToastCard = MakeCard("ActionToastCard", parent, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-            new Vector2(0.5f, 0.5f), new Vector2(0f, -162f), new Vector2(390f, 48f), new Color(0.05f, 0.06f, 0.09f, 0.88f));
+            new Vector2(0.5f, 0.5f), new Vector2(0f, -138f), new Vector2(390f, 48f), new Color(0.05f, 0.06f, 0.09f, 0.88f));
         actionToastGroup = actionToastCard.gameObject.AddComponent<CanvasGroup>();
         actionToastAccent = MakeImage("ActionAccent", actionToastCard, new Vector2(0f, 0f), new Vector2(1f, 0f),
             new Vector2(0.5f, 0f), Vector2.zero, new Vector2(-16f, 3f), PulseCyan, null);
         actionToastText = MakeText("ActionToast", actionToastCard, Vector2.zero, new Vector2(374f, 42f),
             "", 26, FontStyle.Bold, PulseCyan, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
         actionToastCard.gameObject.SetActive(false);
+    }
+
+    Image BuildVerticalPedalBar(RectTransform parent, string label, float x, float y, Color fillCol)
+    {
+        var frame = MakeImage($"PedalFrame_{label}", parent, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+            new Vector2(0.5f, 0f), new Vector2(x, y), new Vector2(11f, 78f), new Color(0.88f, 0.90f, 0.95f, 0.48f), null);
+        var bg = MakeImage($"PedalBg_{label}", frame.rectTransform, Vector2.zero, Vector2.one,
+            new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, new Color(0.06f, 0.07f, 0.10f, 0.82f), null);
+        bg.rectTransform.offsetMin = new Vector2(1.5f, 1.5f);
+        bg.rectTransform.offsetMax = new Vector2(-1.5f, -1.5f);
+
+        var fill = MakeImage($"PedalFill_{label}", bg.rectTransform, Vector2.zero, Vector2.one,
+            new Vector2(0.5f, 0f), Vector2.zero, Vector2.zero, fillCol, null);
+        fill.rectTransform.offsetMin = Vector2.zero;
+        fill.rectTransform.offsetMax = Vector2.zero;
+        fill.type = Image.Type.Filled;
+        fill.fillMethod = Image.FillMethod.Vertical;
+        fill.fillOrigin = 0;
+        fill.fillAmount = 0f;
+
+        var lbl = MakeText($"PedalLbl_{label}", parent, new Vector2(x, y - 14f), new Vector2(28f, 14f),
+            label, 9, FontStyle.Bold, TextDim, TextAnchor.MiddleCenter, new Vector2(0.5f, 0f));
+        AddCrispShadow(lbl.gameObject);
+        return fill;
+    }
+
+    (Image, Text) BuildClusterAssistPill(RectTransform parent, string label, float x, float y)
+    {
+        var img = MakeImage($"Pill_{label}", parent, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+            new Vector2(0.5f, 0.5f), new Vector2(x, y), new Vector2(30f, 18f), new Color(0.10f, 0.12f, 0.16f, 0.72f), pillSprite);
+        img.type = Image.Type.Sliced;
+        var txt = MakeText($"Txt_{label}", img.rectTransform, Vector2.zero, new Vector2(30f, 18f),
+            label, 9, FontStyle.Bold, TextDim, TextAnchor.MiddleCenter, new Vector2(0.5f, 0.5f));
+        return (img, txt);
+    }
+
+    static void AddCrispShadow(GameObject go)
+    {
+        var sh = go.AddComponent<Shadow>();
+        sh.effectColor = new Color(0f, 0f, 0f, 0.70f);
+        sh.effectDistance = new Vector2(1f, -1f);
     }
 
     void BuildBottomLeftHints(RectTransform parent)
@@ -472,15 +626,17 @@ public class HUD : MonoBehaviour
         countdownRoot.SetActive(false);
     }
 
-    // ================= 5. TOP-RIGHT LIVE CIRCUIT MINIMAP =================
+    // ================= 5. TOP-RIGHT FLOATING CIRCUIT OUTLINE MINIMAP =================
     void BuildMinimap()
     {
         var root = transform.Find("Pulse_HUD_Root");
         if (root == null || trackPath == null || trackPath.Count < 3) return;
         if (root.Find("MinimapCard") != null) return;
 
-        minimapCard = MakeCard("MinimapCard", (RectTransform)root, new Vector2(1f, 1f), new Vector2(1f, 1f),
-            new Vector2(1f, 1f), new Vector2(-28f, -24f), new Vector2(mapSize, mapSize), BgDark);
+        // Floating transparent track outline (no dark square card backdrop)
+        minimapCard = MakeRect("MinimapCard", root, new Vector2(1f, 1f), new Vector2(1f, 1f),
+            new Vector2(-24f - mapSize, -20f - mapSize), new Vector2(-24f, -20f));
+        minimapCard.pivot = new Vector2(1f, 1f);
 
         mapMin = new Vector2(float.MaxValue, float.MaxValue);
         mapMax = new Vector2(float.MinValue, float.MinValue);
@@ -495,6 +651,7 @@ public class HUD : MonoBehaviour
 
         const int res = 256;
         var tex = new Texture2D(res, res, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
         var clear = new Color32(0, 0, 0, 0);
         var px = new Color32[res * res];
         for (int i = 0; i < px.Length; i++) px[i] = clear;
@@ -519,14 +676,22 @@ public class HUD : MonoBehaviour
             }
         }
 
-        var trackOutline = new Color32(230, 236, 245, 220);
+        // Pass 1: crisp dark outer border so the floating white ribbon pops over bright sky
+        var darkBorder = new Color32(14, 18, 24, 215);
         for (int i = 0; i < trackPath.Count; i++)
         {
             Vector3 p = trackPath.center[i];
-            DrawDisc((p.x - mapMin.x) * scale + offset.x, (p.z - mapMin.y) * scale + offset.y, 3.0f, trackOutline);
+            DrawDisc((p.x - mapMin.x) * scale + offset.x, (p.z - mapMin.y) * scale + offset.y, 5.2f, darkBorder);
+        }
+        // Pass 2: clean bright white track ribbon
+        var trackFill = new Color32(246, 248, 252, 245);
+        for (int i = 0; i < trackPath.Count; i++)
+        {
+            Vector3 p = trackPath.center[i];
+            DrawDisc((p.x - mapMin.x) * scale + offset.x, (p.z - mapMin.y) * scale + offset.y, 2.9f, trackFill);
         }
         Vector3 sf = trackPath.center[trackPath.Wrap(trackPath.startIndex)];
-        DrawDisc((sf.x - mapMin.x) * scale + offset.x, (sf.z - mapMin.y) * scale + offset.y, 5.0f, new Color32(235, 35, 35, 255));
+        DrawDisc((sf.x - mapMin.x) * scale + offset.x, (sf.z - mapMin.y) * scale + offset.y, 4.8f, new Color32(235, 35, 35, 255));
 
         tex.SetPixels32(px);
         tex.Apply();
@@ -538,7 +703,7 @@ public class HUD : MonoBehaviour
 
         // Player dot created last so it renders above AI dots
         minimapCarDot = MakeImage("CarDot", minimapCard, Vector2.zero, Vector2.zero,
-            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(11f, 11f), PulseAmber, circleSprite).rectTransform;
+            new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(11f, 11f), PulseRed, circleSprite).rectTransform;
     }
 
     Vector2 WorldToMinimap(Vector3 worldPos)
@@ -643,16 +808,23 @@ public class HUD : MonoBehaviour
             string gearStr = car.IsReversing ? "R" : (car.IsShifting ? "·" : car.CurrentGear.ToString());
 
             smoothDisplayRpm = Mathf.Lerp(smoothDisplayRpm, rpm, 1f - Mathf.Exp(-22f * udt));
-            float dialFrac = Mathf.Clamp01(smoothDisplayRpm / Mathf.Max(1000f, car.redlineRpm));
+            smoothDisplayKmh = Mathf.Lerp(smoothDisplayKmh, kmh, 1f - Mathf.Exp(-18f * udt));
+            float dialFrac = Mathf.Clamp01(smoothDisplayRpm / 9000f);
+            float speedFrac = Mathf.Clamp01(smoothDisplayKmh / 360f);
+
+            if (Time.deltaTime > 0f && kmh > 0.5f)
+                odometerKm += (kmh / 3600f) * Time.deltaTime;
+            if (hudOdometerText != null)
+                hudOdometerText.text = odometerKm.ToString("000000.0");
+
+            if (speedNeedlePivot != null)
+                speedNeedlePivot.localEulerAngles = new Vector3(0f, 0f, Mathf.Lerp(135f, -135f, speedFrac));
 
             if (tachArcFill != null)
             {
                 tachArcFill.fillAmount = dialFrac * 0.75f;
-                bool flashRedline = rpm >= car.redlineRpm - 300f && ((int)(Time.time * 16f) & 1) == 0;
-                Color arcCol = flashRedline ? PulseCyan
-                             : dialFrac > 0.88f ? PulseRed
-                             : dialFrac > 0.65f ? Color.Lerp(PulseAmber, PulseRed, (dialFrac - 0.65f) / 0.23f)
-                             : Color.Lerp(TextBright, PulseAmber, Mathf.Clamp01((dialFrac - 0.35f) / 0.30f));
+                Color arcCol = dialFrac > 0.82f ? new Color(0.96f, 0.14f, 0.14f, 0.34f)
+                             : new Color(0.95f, 0.97f, 1f, 0.14f);
                 tachArcFill.color = arcCol;
             }
             if (tachNeedlePivot != null)
@@ -662,17 +834,17 @@ public class HUD : MonoBehaviour
             {
                 hudSpeedText.text = kmh.ToString("0");
                 hudSpeedText.color = car.IsNitroActive ? Color.Lerp(TextBright, PulseCyan, 0.55f) : TextBright;
-                float spdScale = car.IsNitroActive ? 1.07f + 0.02f * Mathf.Sin(Time.time * 22f) : 1f;
+                float spdScale = car.IsNitroActive ? 1.05f + 0.015f * Mathf.Sin(Time.time * 22f) : 1f;
                 hudSpeedText.rectTransform.localScale = Vector3.Lerp(hudSpeedText.rectTransform.localScale, Vector3.one * spdScale, 1f - Mathf.Exp(-14f * udt));
             }
             if (hudRpmText != null) hudRpmText.text = $"{Mathf.RoundToInt(rpm):N0} RPM";
             if (hudGearText != null)
             {
-                if (car.CurrentGear != lastHudGear) { lastHudGear = car.CurrentGear; gearPopScale = 1.32f; }
+                if (car.CurrentGear != lastHudGear) { lastHudGear = car.CurrentGear; gearPopScale = 1.24f; }
                 gearPopScale = Mathf.Lerp(gearPopScale, 1f, 1f - Mathf.Exp(-14f * udt));
                 hudGearText.rectTransform.localScale = Vector3.one * gearPopScale;
                 hudGearText.text = gearStr;
-                hudGearText.color = car.IsReversing ? PulseRed : (rpmNorm > 0.92f ? PulseCyan : PulseAmber);
+                hudGearText.color = car.IsReversing ? PulseRed : (rpmNorm > 0.93f ? new Color(1f, 0.42f, 0.78f, 1f) : TextBright);
             }
             UpdateShiftLeds(rpm, car.idleRpm, car.redlineRpm);
 
@@ -680,7 +852,7 @@ public class HUD : MonoBehaviour
             if (brakeFill != null) brakeFill.fillAmount = Mathf.Clamp01(car.BrakeInput);
             if (nitroFill != null)
             {
-                nitroFill.fillAmount = Mathf.Clamp01(car.NitroCharge) * 0.75f;
+                nitroFill.fillAmount = Mathf.Clamp01(car.NitroCharge) * 0.5f;
                 Color overdriveCol = car.NitroCharge > 0.72f ? new Color(0.45f, 0.92f, 1f, 1f) : PulseCyan;
                 nitroFill.color = car.IsNitroActive ? Color.Lerp(PulseCyan, Color.white, 0.5f + 0.5f * Mathf.Sin(Time.time * 26f)) : overdriveCol;
             }
@@ -804,16 +976,22 @@ public class HUD : MonoBehaviour
     void UpdateShiftLeds(float rpm, float idle, float redline)
     {
         if (shiftLeds == null) return;
-        float startRpm = Mathf.Lerp(idle, redline, 0.48f);
+        float startRpm = Mathf.Lerp(idle, redline, 0.46f);
         float norm = Mathf.Clamp01((rpm - startRpm) / Mathf.Max(500f, redline - startRpm));
         int lit = Mathf.RoundToInt(norm * shiftLeds.Length);
-        bool flashRedline = rpm >= redline - 320f && ((int)(Time.time * 14f) & 1) == 0;
+        bool flashRedline = rpm >= redline - 320f && ((int)(Time.time * 16f) & 1) == 0;
+        Color shiftPink = new Color(0.95f, 0.36f, 0.72f, 1f);
+        Color segOff = new Color(0.24f, 0.26f, 0.30f, 0.58f);
 
         for (int i = 0; i < shiftLeds.Length; i++)
         {
-            if (flashRedline) shiftLeds[i].color = PulseCyan;
-            else if (i < lit) shiftLeds[i].color = i < 5 ? PulseGreen : (i < 10 ? PulseRed : PulseCyan);
-            else shiftLeds[i].color = LedOff;
+            if (flashRedline) shiftLeds[i].color = PulseRed;
+            else if (i < lit)
+            {
+                float f = i / (float)(shiftLeds.Length - 1);
+                shiftLeds[i].color = f < 0.58f ? TextBright : (f < 0.86f ? shiftPink : PulseRed);
+            }
+            else shiftLeds[i].color = segOff;
         }
     }
 
@@ -859,7 +1037,9 @@ public class HUD : MonoBehaviour
             if (entries[i].isPlayer) { playerPos = i + 1; break; }
 
         if (hudPosBadgeText != null)
-            hudPosBadgeText.text = $"P{playerPos} / {entries.Count}";
+            hudPosBadgeText.text = playerPos.ToString();
+        if (hudPosTotalText != null)
+            hudPosTotalText.text = $"/ {entries.Count}";
 
         // Keep driving view uncluttered (position badge shows P1/6; full grid shows at finish)
         bool showLb = false;
@@ -1012,7 +1192,7 @@ public class HUD : MonoBehaviour
     {
         currentLap = lap;
         totalLaps = total;
-        if (hudLapBadgeText != null) hudLapBadgeText.text = $"LAP {currentLap} / {totalLaps}";
+        if (hudLapBadgeText != null) hudLapBadgeText.text = $"{currentLap}/{totalLaps}";
     }
 
     public void ResetLapTimer()
@@ -1226,12 +1406,14 @@ public class HUD : MonoBehaviour
         rt.anchorMin = anchor; rt.anchorMax = anchor;
         rt.pivot = anchor; rt.anchoredPosition = pos; rt.sizeDelta = size;
         var t = go.GetComponent<Text>();
-        t.font = (fontSize >= 20 && displayFont != null) ? displayFont : uiFont;
+        bool useDisplay = fontSize >= 20 && displayFont != null;
+        t.font = useDisplay ? displayFont : uiFont;
         t.text = content;
-        t.fontSize = fontSize;
+        t.fontSize = PulseFonts.GetAdjustedSize(fontSize, useDisplay);
         t.fontStyle = style;
         t.color = col;
         t.alignment = align;
+        t.alignByGeometry = true;
         t.horizontalOverflow = HorizontalWrapMode.Overflow;
         t.verticalOverflow = VerticalWrapMode.Overflow;
         t.raycastTarget = false;
@@ -1316,7 +1498,54 @@ public class HUD : MonoBehaviour
         return Sprite.Create(tex, new Rect(0, 0, sz, sz), new Vector2(0.5f, 0.5f));
     }
 
-    // Procedural smoked-glass Torche Torso tachometer dial face (0-9k ticks + crimson redline)
+    // Procedural smoked-glass analog speedometer dial face (0-360 km/h, crisp white bezel + ticks)
+    static Sprite CreateSpeedoDialSprite(int sz)
+    {
+        var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
+        tex.filterMode = FilterMode.Bilinear;
+        var px = new Color[sz * sz];
+        float c = (sz - 1) * 0.5f;
+
+        for (int y = 0; y < sz; y++)
+        for (int x = 0; x < sz; x++)
+        {
+            float dx = (x - c) / c;
+            float dy = (y - c) / c;
+            float r = Mathf.Sqrt(dx * dx + dy * dy);
+            if (r > 0.985f) { px[y * sz + x] = Color.clear; continue; }
+
+            float edgeAlpha = Mathf.Clamp01((0.985f - r) / 0.02f);
+            float bgAlpha = Mathf.Lerp(0.78f, 0.56f, r) * edgeAlpha;
+            Color col = new Color(0.055f, 0.062f, 0.082f, bgAlpha);
+
+            float cwDeg = Mathf.Atan2(dx, dy) * Mathf.Rad2Deg;
+            if (cwDeg >= -136f && cwDeg <= 136f)
+            {
+                // Crisp white outer bezel rim over the active 270-degree sweep
+                if (r >= 0.925f && r <= 0.975f)
+                    col = new Color(0.95f, 0.96f, 0.99f, 0.94f * edgeAlpha);
+
+                float frac = Mathf.Clamp01((cwDeg + 135f) / 270f);
+                float tickPos = frac * 9f;
+                float distMajor = Mathf.Abs(tickPos - Mathf.Round(tickPos));
+                float distMinor = Mathf.Abs(tickPos * 2f - Mathf.Round(tickPos * 2f));
+                if (distMajor < 0.042f && r > 0.81f && r < 0.93f)
+                    col = new Color(0.96f, 0.98f, 1f, 0.96f);
+                else if (distMinor < 0.036f && r > 0.86f && r < 0.93f)
+                    col = new Color(0.76f, 0.80f, 0.86f, 0.72f);
+            }
+            else if (r >= 0.94f && r <= 0.97f)
+            {
+                col = new Color(0.42f, 0.46f, 0.54f, 0.35f * edgeAlpha);
+            }
+            px[y * sz + x] = col;
+        }
+        tex.SetPixels(px);
+        tex.Apply();
+        return Sprite.Create(tex, new Rect(0, 0, sz, sz), new Vector2(0.5f, 0.5f));
+    }
+
+    // Procedural smoked-glass Torche Torso tachometer dial face (0-9k ticks + crimson redline rim)
     static Sprite CreateTachDialSprite(int sz)
     {
         var tex = new Texture2D(sz, sz, TextureFormat.RGBA32, false);
@@ -1330,34 +1559,39 @@ public class HUD : MonoBehaviour
             float dx = (x - c) / c;
             float dy = (y - c) / c;
             float r = Mathf.Sqrt(dx * dx + dy * dy);
-            if (r > 0.98f) { px[y * sz + x] = Color.clear; continue; }
+            if (r > 0.985f) { px[y * sz + x] = Color.clear; continue; }
 
-            float edgeAlpha = Mathf.Clamp01((0.98f - r) / 0.025f);
-            float bgAlpha = Mathf.Lerp(0.88f, 0.72f, r) * edgeAlpha;
-            Color col = new Color(0.045f, 0.055f, 0.080f, bgAlpha);
-
-            if (r > 0.91f && r < 0.96f)
-                col = Color.Lerp(col, new Color(0.75f, 0.80f, 0.88f, 0.45f), 0.6f);
+            float edgeAlpha = Mathf.Clamp01((0.985f - r) / 0.02f);
+            float bgAlpha = Mathf.Lerp(0.78f, 0.56f, r) * edgeAlpha;
+            Color col = new Color(0.055f, 0.062f, 0.082f, bgAlpha);
 
             float cwDeg = Mathf.Atan2(dx, dy) * Mathf.Rad2Deg;
-            if (cwDeg >= -135f && cwDeg <= 135f)
+            if (cwDeg >= -136f && cwDeg <= 136f)
             {
-                float frac = (cwDeg + 135f) / 270f;
-                if (r > 0.77f && r < 0.90f)
-                {
-                    Color trackCol = frac >= (8f / 9f)
-                        ? new Color(0.88f, 0.10f, 0.10f, 0.42f)
-                        : new Color(0.18f, 0.21f, 0.27f, 0.55f);
-                    col = Color.Lerp(col, trackCol, trackCol.a);
-                }
+                float frac = Mathf.Clamp01((cwDeg + 135f) / 270f);
+                bool isRedline = frac >= (7.5f / 9f);
+
+                // Signature motorsport crimson outer ring in redline zone, crisp red bezel overall
+                if (r >= 0.92f && r <= 0.978f)
+                    col = isRedline
+                        ? new Color(0.96f, 0.12f, 0.12f, 0.98f * edgeAlpha)
+                        : new Color(0.92f, 0.14f, 0.14f, 0.86f * edgeAlpha);
+
+                // Subtle redline inner band
+                if (isRedline && r > 0.82f && r < 0.92f)
+                    col = Color.Lerp(col, new Color(0.92f, 0.10f, 0.10f, 0.34f), 0.55f);
 
                 float tickPos = frac * 9f;
                 float distMajor = Mathf.Abs(tickPos - Mathf.Round(tickPos));
                 float distMinor = Mathf.Abs(tickPos * 2f - Mathf.Round(tickPos * 2f));
-                if (distMajor < 0.045f && r > 0.73f && r < 0.91f)
-                    col = frac >= (8f / 9f) ? new Color(1f, 0.20f, 0.16f, 0.95f) : new Color(0.95f, 0.97f, 1f, 0.92f);
-                else if (distMinor < 0.045f && r > 0.80f && r < 0.90f)
-                    col = new Color(0.70f, 0.75f, 0.82f, 0.55f);
+                if (distMajor < 0.042f && r > 0.80f && r < 0.925f)
+                    col = isRedline ? new Color(1f, 0.24f, 0.20f, 0.98f) : new Color(0.96f, 0.98f, 1f, 0.96f);
+                else if (distMinor < 0.036f && r > 0.86f && r < 0.925f)
+                    col = isRedline ? new Color(0.96f, 0.24f, 0.20f, 0.78f) : new Color(0.76f, 0.80f, 0.86f, 0.70f);
+            }
+            else if (r >= 0.94f && r <= 0.97f)
+            {
+                col = new Color(0.42f, 0.46f, 0.54f, 0.35f * edgeAlpha);
             }
             px[y * sz + x] = col;
         }

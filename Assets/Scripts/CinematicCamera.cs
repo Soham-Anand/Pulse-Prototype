@@ -120,14 +120,24 @@ public class CinematicCamera : MonoBehaviour
         if (car == null) car = target.GetComponentInParent<CarController>();
         state = State.Showroom;
         currentRoll = 0f;
+        orbitAngle = 152f; // Front 3/4 hero angle facing the Torche Torso inside the gallery
+        orbitVel = 0f;
+        showroomPitch = 11.5f;
+        showroomPitchTarget = 11.5f;
+        showroomDist = 5.15f;
+        showroomDistTarget = 5.15f;
+        showroomIdleTimer = 10f; // Start in smooth cinematic fly-around immediately
+        showroomShotTimer = 0f;
         if (followCam != null) followCam.enabled = false;
         if (hud != null) hud.SetLetterbox(false);
 
-        // Snap immediately to the dead-center symmetrical architectural gallery shot looking straight down +Z
-        Vector3 studio = ShowroomStudio.StudioOrigin;
-        transform.position = studio + new Vector3(0.45f, 1.24f, -6.95f);
-        ApplyLookWithRoll(studio + new Vector3(0.45f, 1.15f, 4.0f), 0f);
-        if (cam != null) cam.fieldOfView = 40f;
+        // Snap immediately to the opening front-3/4 cinematic hero frame inside the gallery
+        Vector3 focus = ShowroomStudio.StudioOrigin + new Vector3(0f, 0.78f, 0.4f);
+        Vector3 startPos = ComputeShowroomOrbitPos(focus, orbitAngle, showroomPitch, showroomDist);
+        transform.position = startPos;
+        Vector3 camRight = Vector3.Cross(Vector3.up, (focus - startPos).normalized).normalized;
+        ApplyLookWithRoll(focus + camRight * 0.58f, 0f);
+        if (cam != null) cam.fieldOfView = 38f;
     }
 
     public void StartGridIntro(float durationSeconds = 4.8f)
@@ -240,20 +250,100 @@ public class CinematicCamera : MonoBehaviour
     }
 
     // =========================================================================
-    // 1. STATIC FLAGSHIP DEALERSHIP SHOWROOM CAMERA (with subtle tripod breath)
+    // 1. CINEMATIC IDLE SHOWROOM FLY-AROUND (with optional mouse orbit/zoom)
     // =========================================================================
     void UpdateShowroomOrbit(float dt)
     {
-        Vector3 studio = ShowroomStudio.StudioOrigin;
-        float bx = Mathf.Sin(Time.unscaledTime * 0.38f) * 0.014f;
-        float by = Mathf.Cos(Time.unscaledTime * 0.28f) * 0.010f;
-        Vector3 desiredPos = studio + new Vector3(0.45f + bx, 1.24f + by, -6.95f);
-        Vector3 lookTarget = studio + new Vector3(0.45f, 1.15f, 4.0f);
+        float udt = Time.unscaledDeltaTime;
+        Vector3 focus = ShowroomStudio.StudioOrigin + new Vector3(0f, 0.76f, 0.4f);
+        var mouse = Mouse.current;
+        bool userInteracting = false;
 
-        transform.position = Vector3.Lerp(transform.position, desiredPos, 1f - Mathf.Exp(-8f * dt));
-        ApplyLookWithRoll(lookTarget, 0f);
+        // Allow manual orbit when dragging outside the right-hand Garage panel
+        if (mouse != null)
+        {
+            Vector2 mPos = mouse.position.ReadValue();
+            bool overGaragePanel = mPos.x > Screen.width * 0.72f;
+            if (!overGaragePanel && mouse.leftButton.isPressed)
+            {
+                Vector2 delta = mouse.delta.ReadValue();
+                if (delta.sqrMagnitude > 0.01f)
+                {
+                    orbitVel = delta.x * 0.22f;
+                    orbitAngle += orbitVel;
+                    showroomPitchTarget = Mathf.Clamp(showroomPitchTarget - delta.y * 0.14f, 4.5f, 28f);
+                    showroomIdleTimer = 0f;
+                    userInteracting = true;
+                }
+            }
+            float scroll = mouse.scroll.ReadValue().y;
+            if (!overGaragePanel && Mathf.Abs(scroll) > 0.01f)
+            {
+                showroomDistTarget = Mathf.Clamp(showroomDistTarget - scroll * 0.0025f, 3.8f, 6.0f);
+                showroomIdleTimer = 0f;
+                userInteracting = true;
+            }
+        }
+
+        if (!userInteracting)
+        {
+            showroomIdleTimer += udt;
+            orbitVel = Mathf.Lerp(orbitVel, 0f, 1f - Mathf.Exp(-6f * udt));
+            orbitAngle += orbitVel * udt * 12f;
+        }
+
+        // Smoothly engage the slow cinematic fly-around whenever idle (> 3.2s since manual drag)
+        float idleBlend = Mathf.Clamp01((showroomIdleTimer - 3.2f) / 1.8f);
+        float wantedFov = 38f;
+        float wantedRoll = 0f;
+
+        if (idleBlend > 0.001f)
+        {
+            showroomShotTimer += udt * idleBlend;
+            // Slow, graceful 360-degree glide around the Torche Torso
+            orbitAngle += (9.5f * idleBlend) * udt;
+
+            // Organic undulating crane elevation & breathing distance (kept cleanly inside studio walls)
+            float waveA = Mathf.Sin(showroomShotTimer * 0.28f);
+            float waveB = Mathf.Cos(showroomShotTimer * 0.19f + 0.8f);
+            float cinePitch = Mathf.Lerp(7.0f, 22.5f, 0.5f + 0.5f * waveA);
+            float cineDist  = Mathf.Lerp(4.55f, 5.60f, 0.5f + 0.5f * waveB);
+
+            showroomPitchTarget = Mathf.Lerp(showroomPitchTarget, cinePitch, 1f - Mathf.Exp(-1.8f * idleBlend * udt));
+            showroomDistTarget  = Mathf.Lerp(showroomDistTarget, cineDist, 1f - Mathf.Exp(-1.8f * idleBlend * udt));
+            wantedFov  = Mathf.Lerp(35.5f, 41.0f, 0.5f + 0.5f * waveB);
+            wantedRoll = Mathf.Sin(showroomShotTimer * 0.24f) * 1.6f * idleBlend;
+        }
+
+        showroomPitch = Mathf.Lerp(showroomPitch, showroomPitchTarget, 1f - Mathf.Exp(-4.2f * udt));
+        showroomDist  = Mathf.Lerp(showroomDist, showroomDistTarget, 1f - Mathf.Exp(-4.2f * udt));
+        currentRoll   = Mathf.Lerp(currentRoll, wantedRoll, 1f - Mathf.Exp(-3.0f * udt));
+
+        Vector3 desiredPos = ComputeShowroomOrbitPos(focus, orbitAngle, showroomPitch, showroomDist);
+        // Keep camera safely inside the 14.4m wide x 23m deep x 5.2m tall architectural gallery
+        Vector3 studio = ShowroomStudio.StudioOrigin;
+        desiredPos.x = Mathf.Clamp(desiredPos.x, studio.x - 6.1f, studio.x + 6.1f);
+        desiredPos.y = Mathf.Clamp(desiredPos.y, studio.y + 0.62f, studio.y + 4.35f);
+        desiredPos.z = Mathf.Clamp(desiredPos.z, studio.z - 9.8f, studio.z + 9.4f);
+
+        transform.position = Vector3.Lerp(transform.position, desiredPos, 1f - Mathf.Exp(-4.5f * udt));
+
+        // Offset look target slightly right so the car sits cleanly left-of-center beside the Garage UI
+        Vector3 toFocus = (focus - transform.position).normalized;
+        Vector3 camRight = Vector3.Cross(Vector3.up, toFocus).normalized;
+        Vector3 lookTarget = focus + camRight * 0.58f + Vector3.up * 0.04f;
+
+        ApplyLookWithRoll(lookTarget, currentRoll);
         if (cam != null)
-            cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, 40f, 1f - Mathf.Exp(-6f * dt));
+            cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, wantedFov, 1f - Mathf.Exp(-3.0f * udt));
+    }
+
+    static Vector3 ComputeShowroomOrbitPos(Vector3 focus, float yawDeg, float pitchDeg, float dist)
+    {
+        float yaw = yawDeg * Mathf.Deg2Rad;
+        float pitch = pitchDeg * Mathf.Deg2Rad;
+        float horiz = Mathf.Cos(pitch) * dist;
+        return focus + new Vector3(Mathf.Sin(yaw) * horiz, Mathf.Sin(pitch) * dist, Mathf.Cos(yaw) * horiz);
     }
 
     // =========================================================================
