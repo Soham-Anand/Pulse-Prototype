@@ -11858,6 +11858,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::FollowCamera
   target: {fileID: 426862281}
+  useCloseHeroFraming: 1
   offset: {x: 0, y: 2.2, z: -6.2}
   positionSmooth: 12
   rotationSmooth: 8
@@ -11867,12 +11868,12 @@ MonoBehaviour:
   baseFov: 60
   maxFov: 68
   topSpeedForFov: 230
-  speedHeightDrop: 0.24
+  speedHeightDrop: 0.13
   fovSmoothing: 3.5
   accelLagPull: 0.42
   brakeLeanPush: 0.36
-  lateralCornerSway: 0.4
-  lateralCornerRollDeg: 2
+  lateralCornerSway: 0.32
+  lateralCornerRollDeg: 1.8
   shiftKickImpulse: 0.16
   kerbRumbleMagnitude: 0.045
   roadGrainStartKmh: 115
@@ -14101,7 +14102,6 @@ MonoBehaviour:
   attractSteer: 0
   attractAccel: 0
   attractBrake: 0
-  engineClipAsset: {fileID: 8300000, guid: eca7ed81452c14113aa3a55ff22de965, type: 3}
   engineVolume: 0.55
 --- !u!4 &426862281
 Transform:

@@ -31,6 +31,7 @@ public class MainMenuUI : MonoBehaviour
     private Text paintNameText;
     private Text rimNameText;
     private Text caliperNameText;
+    private Text underglowNameText;
     private Text trackBtnText;
     private Text modeBtnText;
     private bool grandPrixMode = true;
@@ -39,6 +40,7 @@ public class MainMenuUI : MonoBehaviour
     private readonly List<Image> paintRings = new List<Image>();
     private readonly List<Image> rimRings = new List<Image>();
     private readonly List<Image> caliperRings = new List<Image>();
+    private readonly List<Image> underglowRings = new List<Image>();
 
     static readonly Color PanelBg = new Color(0.04f, 0.05f, 0.08f, 0.72f);
     static readonly Color PulseRed = new Color(0.88f, 0.10f, 0.10f, 1f);
@@ -192,52 +194,65 @@ public class MainMenuUI : MonoBehaviour
 
         // --- RIGHT-SIDE MINIMAL GLASS CUSTOMIZER & PLAY CARD ---
         var panel = MakeCard("GaragePanel", root, new Vector2(1f, 0.5f), new Vector2(1f, 0.5f),
-            new Vector2(1f, 0.5f), new Vector2(-36f, 0f), new Vector2(340f, 536f), PanelBg);
+            new Vector2(1f, 0.5f), new Vector2(-36f, 0f), new Vector2(340f, 616f), PanelBg);
         garagePanelRect = panel;
         garageCanvasGroup = panel.gameObject.AddComponent<CanvasGroup>();
 
         MakeImage("PanelTrim", panel, new Vector2(0f, 1f), new Vector2(1f, 1f),
             new Vector2(0.5f, 1f), new Vector2(0f, -2f), new Vector2(-28f, 3f), PulseRed, null, raycast: false);
 
-        MakeText("GarageHeader", panel, new Vector2(24f, -22f), new Vector2(292f, 26f),
+        MakeText("GarageHeader", panel, new Vector2(24f, -20f), new Vector2(292f, 26f),
             "GARAGE", 16, FontStyle.Bold, TextBright, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
 
         // 1. BODY PAINT SWATCHES
-        MakeText("PaintHdr", panel, new Vector2(24f, -78f), new Vector2(120f, 20f),
+        MakeText("PaintHdr", panel, new Vector2(24f, -64f), new Vector2(120f, 20f),
             "BODY PAINT", 11, FontStyle.Bold, TextDim, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
-        paintNameText = MakeText("PaintVal", panel, new Vector2(140f, -78f), new Vector2(176f, 20f),
+        paintNameText = MakeText("PaintVal", panel, new Vector2(140f, -64f), new Vector2(176f, 20f),
             "", 11, FontStyle.Bold, TextBright, TextAnchor.MiddleRight, new Vector2(0f, 1f));
 
         paintRings.Clear();
-        BuildSwatchGrid(panel, CarColorCustomizer.BodySwatches, 5, -106f, paintRings, idx =>
+        BuildSwatchGrid(panel, CarColorCustomizer.BodySwatches, 5, -90f, paintRings, idx =>
         {
             customizer?.SetBodyColor(idx);
             RefreshSelectionRings();
         });
 
         // 2. WHEEL RIMS SWATCHES
-        MakeText("RimHdr", panel, new Vector2(24f, -216f), new Vector2(120f, 20f),
+        MakeText("RimHdr", panel, new Vector2(24f, -196f), new Vector2(120f, 20f),
             "WHEEL RIMS", 11, FontStyle.Bold, TextDim, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
-        rimNameText = MakeText("RimVal", panel, new Vector2(140f, -216f), new Vector2(176f, 20f),
+        rimNameText = MakeText("RimVal", panel, new Vector2(140f, -196f), new Vector2(176f, 20f),
             "", 11, FontStyle.Bold, TextBright, TextAnchor.MiddleRight, new Vector2(0f, 1f));
 
         rimRings.Clear();
-        BuildSwatchGrid(panel, CarColorCustomizer.RimSwatches, 6, -244f, rimRings, idx =>
+        BuildSwatchGrid(panel, CarColorCustomizer.RimSwatches, 6, -222f, rimRings, idx =>
         {
             customizer?.SetRimColor(idx);
             RefreshSelectionRings();
         });
 
         // 3. BRAKE CALIPERS SWATCHES
-        MakeText("CalHdr", panel, new Vector2(24f, -306f), new Vector2(120f, 20f),
+        MakeText("CalHdr", panel, new Vector2(24f, -280f), new Vector2(120f, 20f),
             "BRAKE CALIPERS", 11, FontStyle.Bold, TextDim, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
-        caliperNameText = MakeText("CalVal", panel, new Vector2(140f, -306f), new Vector2(176f, 20f),
+        caliperNameText = MakeText("CalVal", panel, new Vector2(140f, -280f), new Vector2(176f, 20f),
             "", 11, FontStyle.Bold, TextBright, TextAnchor.MiddleRight, new Vector2(0f, 1f));
 
         caliperRings.Clear();
-        BuildSwatchGrid(panel, CarColorCustomizer.CaliperSwatches, 5, -334f, caliperRings, idx =>
+        BuildSwatchGrid(panel, CarColorCustomizer.CaliperSwatches, 5, -306f, caliperRings, idx =>
         {
             customizer?.SetCaliperColor(idx);
+            RefreshSelectionRings();
+        });
+
+        // 4. NFSU2 NEON UNDERGLOW SWATCHES
+        MakeText("GlowHdr", panel, new Vector2(24f, -364f), new Vector2(120f, 20f),
+            "UNDERGLOW", 11, FontStyle.Bold, TextDim, TextAnchor.MiddleLeft, new Vector2(0f, 1f));
+        underglowNameText = MakeText("GlowVal", panel, new Vector2(140f, -364f), new Vector2(176f, 20f),
+            "", 11, FontStyle.Bold, TextBright, TextAnchor.MiddleRight, new Vector2(0f, 1f));
+
+        underglowRings.Clear();
+        BuildSwatchGrid(panel, CarColorCustomizer.UnderglowSwatches, 8, -390f, underglowRings, idx =>
+        {
+            customizer?.SetUnderglowColor(idx);
             RefreshSelectionRings();
         });
 
@@ -279,6 +294,8 @@ public class MainMenuUI : MonoBehaviour
         float usableW = 292f;
         float stepX = usableW / cols;
         float stepY = 48f;
+        float ringSz = cols > 6 ? 33f : 40f;
+        float swatchSz = cols > 6 ? 25f : 32f;
 
         for (int i = 0; i < swatches.Length; i++)
         {
@@ -286,14 +303,14 @@ public class MainMenuUI : MonoBehaviour
             int col = i % cols;
             int row = i / cols;
             float cx = startX + col * stepX + stepX * 0.5f;
-            float cy = topY - row * stepY - 20f;
+            float cy = topY - row * stepY - 18f;
 
             var ring = MakeImage($"Ring_{i}", parent, new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(0.5f, 0.5f), new Vector2(cx, cy), new Vector2(40f, 40f), Color.white, circleSprite, raycast: false);
+                new Vector2(0.5f, 0.5f), new Vector2(cx, cy), new Vector2(ringSz, ringSz), Color.white, circleSprite, raycast: false);
             ringList.Add(ring);
 
             var swImg = MakeImage($"Swatch_{i}", parent, new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(0.5f, 0.5f), new Vector2(cx, cy), new Vector2(32f, 32f), swatches[i].color, circleSprite, raycast: true);
+                new Vector2(0.5f, 0.5f), new Vector2(cx, cy), new Vector2(swatchSz, swatchSz), swatches[i].color, circleSprite, raycast: true);
             var btn = swImg.gameObject.AddComponent<Button>();
             btn.transition = Selectable.Transition.None;
             btn.onClick.AddListener(() => onPick(idx));
@@ -309,10 +326,13 @@ public class MainMenuUI : MonoBehaviour
             rimRings[i].color = i == customizer.RimIndex ? Color.white : new Color(1f, 1f, 1f, 0.14f);
         for (int i = 0; i < caliperRings.Count; i++)
             caliperRings[i].color = i == customizer.CaliperIndex ? Color.white : new Color(1f, 1f, 1f, 0.14f);
+        for (int i = 0; i < underglowRings.Count; i++)
+            underglowRings[i].color = i == customizer.UnderglowIndex ? Color.white : new Color(1f, 1f, 1f, 0.14f);
 
         if (paintNameText != null) paintNameText.text = CarColorCustomizer.BodySwatches[customizer.PaintIndex].name;
         if (rimNameText != null) rimNameText.text = CarColorCustomizer.RimSwatches[customizer.RimIndex].name;
         if (caliperNameText != null) caliperNameText.text = CarColorCustomizer.CaliperSwatches[customizer.CaliperIndex].name;
+        if (underglowNameText != null) underglowNameText.text = CarColorCustomizer.UnderglowSwatches[customizer.UnderglowIndex].name;
     }
 
     public void ShowTitleScreen()

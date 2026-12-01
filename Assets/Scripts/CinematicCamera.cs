@@ -131,8 +131,8 @@ public class CinematicCamera : MonoBehaviour
         if (followCam != null) followCam.enabled = false;
         if (hud != null) hud.SetLetterbox(false);
 
-        // Snap immediately to the opening front-3/4 cinematic hero frame inside the gallery
-        Vector3 focus = ShowroomStudio.StudioOrigin + new Vector3(0f, 0.78f, 0.4f);
+        // Snap immediately to the opening front-3/4 cinematic hero frame inside the collector garage
+        Vector3 focus = ShowroomStudio.StudioOrigin + new Vector3(0f, 1.02f, 0.4f);
         Vector3 startPos = ComputeShowroomOrbitPos(focus, orbitAngle, showroomPitch, showroomDist);
         transform.position = startPos;
         Vector3 camRight = Vector3.Cross(Vector3.up, (focus - startPos).normalized).normalized;
@@ -255,7 +255,7 @@ public class CinematicCamera : MonoBehaviour
     void UpdateShowroomOrbit(float dt)
     {
         float udt = Time.unscaledDeltaTime;
-        Vector3 focus = ShowroomStudio.StudioOrigin + new Vector3(0f, 0.76f, 0.4f);
+        Vector3 focus = ShowroomStudio.StudioOrigin + new Vector3(0f, 1.00f, 0.4f);
         var mouse = Mouse.current;
         bool userInteracting = false;
 
@@ -320,10 +320,10 @@ public class CinematicCamera : MonoBehaviour
         currentRoll   = Mathf.Lerp(currentRoll, wantedRoll, 1f - Mathf.Exp(-3.0f * udt));
 
         Vector3 desiredPos = ComputeShowroomOrbitPos(focus, orbitAngle, showroomPitch, showroomDist);
-        // Keep camera safely inside the 14.4m wide x 23m deep x 5.2m tall architectural gallery
+        // Keep camera safely inside the 15.2m wide x 23m deep x 4.65m tall underground collector garage
         Vector3 studio = ShowroomStudio.StudioOrigin;
-        desiredPos.x = Mathf.Clamp(desiredPos.x, studio.x - 6.1f, studio.x + 6.1f);
-        desiredPos.y = Mathf.Clamp(desiredPos.y, studio.y + 0.62f, studio.y + 4.35f);
+        desiredPos.x = Mathf.Clamp(desiredPos.x, studio.x - 6.4f, studio.x + 6.4f);
+        desiredPos.y = Mathf.Clamp(desiredPos.y, studio.y + 0.72f, studio.y + 3.95f);
         desiredPos.z = Mathf.Clamp(desiredPos.z, studio.z - 9.8f, studio.z + 9.4f);
 
         transform.position = Vector3.Lerp(transform.position, desiredPos, 1f - Mathf.Exp(-4.5f * udt));

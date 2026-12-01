@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Live color customization for the Torche Torso (Body Paint, Wheel Rims, Brake Calipers).
+// Live color customization for the Torche Torso (Body Paint, Wheel Rims, Brake Calipers, Underglow).
 // Targets the embedded car materials: EXT_Carpaint_Inst, EXT_RIM_*, EXT_CALIPER*.
 // Clones materials per car instance so shared assets are never mutated.
 public class CarColorCustomizer : MonoBehaviour
@@ -55,17 +55,32 @@ public class CarColorCustomizer : MonoBehaviour
         new Swatch("PULSE COBALT",   new Color(0.08f, 0.48f, 0.82f), 0.20f, 0.85f),
     };
 
+    public static readonly Swatch[] UnderglowSwatches =
+    {
+        new Swatch("ELECTRIC CYAN", new Color(0.04f, 0.90f, 1.00f), 0f, 1f),
+        new Swatch("HOT MAGENTA",   new Color(1.00f, 0.12f, 0.56f), 0f, 1f),
+        new Swatch("TOXIC GREEN",   new Color(0.14f, 1.00f, 0.30f), 0f, 1f),
+        new Swatch("PULSE CRIMSON", new Color(1.00f, 0.12f, 0.12f), 0f, 1f),
+        new Swatch("SOLAR GOLD",    new Color(1.00f, 0.76f, 0.08f), 0f, 1f),
+        new Swatch("ULTRAVIOLET",   new Color(0.58f, 0.18f, 1.00f), 0f, 1f),
+        new Swatch("ICE WHITE",     new Color(0.88f, 0.96f, 1.00f), 0f, 1f),
+        new Swatch("OFF",           new Color(0.14f, 0.16f, 0.20f), 0f, 0f),
+    };
+
     const string PrefPaint = "Pulse_TorcheTorso_PaintIdx";
     const string PrefRim = "Pulse_TorcheTorso_RimIdx";
     const string PrefCaliper = "Pulse_TorcheTorso_CaliperIdx";
+    const string PrefUnderglow = "Pulse_TorcheTorso_UnderglowIdx";
 
     public int PaintIndex { get; private set; } = 0;
     public int RimIndex { get; private set; } = 0;
     public int CaliperIndex { get; private set; } = 0;
+    public int UnderglowIndex { get; private set; } = 0;
 
     private readonly List<Material> bodyMats = new List<Material>();
     private readonly List<Material> rimMats = new List<Material>();
     private readonly List<Material> caliperMats = new List<Material>();
+    private CarUnderglow underglow;
     private bool initialized = false;
 
     public void EnsureInitialized()
@@ -103,6 +118,9 @@ public class CarColorCustomizer : MonoBehaviour
             }
             if (changed) mr.sharedMaterials = mats;
         }
+
+        underglow = GetComponent<CarUnderglow>();
+        if (underglow == null) underglow = gameObject.AddComponent<CarUnderglow>();
     }
 
     public void LoadSavedAndApply()
@@ -111,6 +129,7 @@ public class CarColorCustomizer : MonoBehaviour
         PaintIndex = Mathf.Clamp(PlayerPrefs.GetInt(PrefPaint, 0), 0, BodySwatches.Length - 1);
         RimIndex = Mathf.Clamp(PlayerPrefs.GetInt(PrefRim, 0), 0, RimSwatches.Length - 1);
         CaliperIndex = Mathf.Clamp(PlayerPrefs.GetInt(PrefCaliper, 0), 0, CaliperSwatches.Length - 1);
+        UnderglowIndex = Mathf.Clamp(PlayerPrefs.GetInt(PrefUnderglow, 0), 0, UnderglowSwatches.Length - 1);
         ApplyAll();
     }
 
@@ -138,12 +157,27 @@ public class CarColorCustomizer : MonoBehaviour
         if (save) { PlayerPrefs.SetInt(PrefCaliper, CaliperIndex); PlayerPrefs.Save(); }
     }
 
+    public void SetUnderglowColor(int index, bool save = true)
+    {
+        EnsureInitialized();
+        UnderglowIndex = Mathf.Clamp(index, 0, UnderglowSwatches.Length - 1);
+        ApplyUnderglow();
+        if (save) { PlayerPrefs.SetInt(PrefUnderglow, UnderglowIndex); PlayerPrefs.Save(); }
+    }
+
     public void ApplyCustomTeamColor(Color bodyColor, Color rimColor, Color caliperColor)
     {
         EnsureInitialized();
         ApplySwatch(bodyMats, new Swatch("AI", bodyColor, 0.25f, 0.90f), clearBaseMap: true);
         ApplySwatch(rimMats, new Swatch("AI_Rim", rimColor, 0.72f, 0.70f), clearBaseMap: true);
         ApplySwatch(caliperMats, new Swatch("AI_Cal", caliperColor, 0.20f, 0.85f), clearBaseMap: true);
+        if (underglow != null)
+        {
+            underglow.isAiCar = true;
+            // Brighten team hue slightly so rival underglow pops cleanly on wet asphalt
+            Color neon = Color.Lerp(bodyColor, Color.white, 0.22f);
+            underglow.SetUnderglow(neon, true);
+        }
     }
 
     public Color CurrentBodyColor => BodySwatches[Mathf.Clamp(PaintIndex, 0, BodySwatches.Length - 1)].color;
@@ -153,6 +187,15 @@ public class CarColorCustomizer : MonoBehaviour
         ApplySwatch(bodyMats, BodySwatches[PaintIndex], clearBaseMap: true);
         ApplySwatch(rimMats, RimSwatches[RimIndex], clearBaseMap: true);
         ApplySwatch(caliperMats, CaliperSwatches[CaliperIndex], clearBaseMap: true);
+        ApplyUnderglow();
+    }
+
+    void ApplyUnderglow()
+    {
+        if (underglow == null) return;
+        var sw = UnderglowSwatches[UnderglowIndex];
+        bool isOn = sw.name != "OFF";
+        underglow.SetUnderglow(sw.color, isOn);
     }
 
     static void ApplySwatch(List<Material> mats, Swatch s, bool clearBaseMap)

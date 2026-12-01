@@ -11,11 +11,12 @@ public static class PulseBuildTools
 {
     static readonly string[] BuildScenes =
     {
-        "Assets/Scenes/WorldTourScene.unity",   // 0: Starting Cinematic ("AllWorldTour")
+        "Assets/Scenes/IntroScene.unity",       // 0: Starting Container-to-Showroom Intro Cinematic
         "Assets/Scenes/ShowroomScene.unity",    // 1: Main Showroom & Map Selector
         "Assets/Scenes/SampleScene.unity",      // 2: Grand Prix Circuit
         "Assets/Scenes/CliffStuntScene.unity",  // 3: Pulse Ridge
         "Assets/Scenes/PulseCityScene.unity",   // 4: Pulse City
+        "Assets/Scenes/WorldTourScene.unity",   // 5: World Tour
     };
 
     [MenuItem("Pulse/Build/Build macOS (.app)", priority = 50)]

@@ -283,6 +283,8 @@ public class RaceManager : MonoBehaviour
         EnsureMainMenu();
         if (mainMenu != null) mainMenu.ShowTitleScreen();
         if (cinematicCam != null) cinematicCam.StartTitleAttract();
+        PulseMusicManager.Instance.SetDuck(1f, 4f);
+        PulseMusicManager.Instance.PlayTrack("Music/Showroom_Loop", targetVolume: 0.46f, fadeSeconds: 1.8f, loop: true);
     }
 
     public void EnterMainMenu()
@@ -320,6 +322,8 @@ public class RaceManager : MonoBehaviour
         }
         if (mainMenu != null) mainMenu.Show();
         if (cinematicCam != null) cinematicCam.StartShowroomOrbit();
+        PulseMusicManager.Instance.SetDuck(1f, 4f);
+        PulseMusicManager.Instance.PlayTrack("Music/Showroom_Loop", targetVolume: 0.48f, fadeSeconds: 1.8f, loop: true);
     }
 
     void CycleSelectedTrack()
@@ -406,6 +410,13 @@ public class RaceManager : MonoBehaviour
             hud.ResetLapTimer();
         }
         UpdateLapText("LAP 1/" + totalLaps);
+
+        if (!isTestMode)
+        {
+            // Smoothly crossfade from Showroom music into high-energy Race music
+            PulseMusicManager.Instance.PlayTrack("Music/Race_Music", targetVolume: 0.50f, fadeSeconds: 1.8f, loop: true);
+            PulseMusicManager.Instance.SetDuck(enableCountdown ? 0.58f : 1.0f, 3.5f);
+        }
 
         bool shouldCountdown = enableCountdown && playerCar != null && !isTestMode;
         if (shouldCountdown)
@@ -527,6 +538,7 @@ public class RaceManager : MonoBehaviour
         yield return new WaitForSeconds(hold);
 
         AbortCountdownToGo();
+        PulseMusicManager.Instance.SetDuck(1.0f, 5f);
         if (hud != null) hud.FlashLightsOut();
         if (sfxSource != null && goClip != null) sfxSource.PlayOneShot(goClip);
     }
@@ -777,6 +789,7 @@ public class RaceManager : MonoBehaviour
                 hud.StopLap();
                 hud.ShowFinishOverlay(totalTime, finishPos, standings);
             }
+            PulseMusicManager.Instance.SetDuck(0.68f, 2.5f);
             if (sfxSource != null && finishClip != null)
                 sfxSource.PlayOneShot(finishClip);
             if (!playerCar.overrideInputs)
